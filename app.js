@@ -14,15 +14,21 @@ const translations = {
   ar: { greeting: 'صباح الخير، يامن', heading: 'خطّط لرحلتك القادمة ✨', subheading: 'كل تفاصيل رحلتك، مرتّبة في مكان واحد.', newTrip: '＋ رحلة جديدة', itinerary: 'برنامج الرحلة', addStop: '＋　أضف محطة للبرنامج', budget: 'ميزانية الرحلة', edit: 'تعديل الميزانية ←', tip: 'اقتراح لرحلتك', saved: 'أماكن محفوظة', weather: 'طقس معتدل', left: 'متبقي', places: 'محطات اليوم', addDetail: 'أضفتها للتو · قابلة للتعديل', tripPrompt: 'إلى أين ستكون رحلتك؟', daysPrompt: 'كم يومًا؟', budgetPrompt: 'ما ميزانية الرحلة؟', currencyPrompt: 'اختر رمز العملة: USD, AED, SAR, EUR, GBP, JPY, TRY', currencyLabel: 'العملة المفضلة', stopPrompt: 'ما المكان الذي تريد إضافته؟', empty: 'لا توجد محطات لهذا اليوم بعد.', created: 'تم إنشاء الرحلة وحفظها على هذا الجهاز.', lang: 'EN' },
   en: { greeting: 'Good morning, Yamen', heading: 'Plan your next trip ✨', subheading: 'All your trip details, organized in one place.', newTrip: '＋ New trip', itinerary: 'Your itinerary', addStop: '＋　Add a stop', budget: 'Trip budget', edit: 'Edit budget ←', tip: 'A tip for your trip', saved: 'Saved places', weather: 'Mild weather', left: 'Remaining', places: 'Stops today', addDetail: 'Just added · editable', tripPrompt: 'Where are you going?', daysPrompt: 'How many days?', budgetPrompt: 'What is your trip budget?', currencyPrompt: 'Choose a currency code: USD, AED, SAR, EUR, GBP, JPY, TRY', currencyLabel: 'Preferred currency', stopPrompt: 'What place would you like to add?', empty: 'No stops planned for this day yet.', created: 'Trip created and saved on this device.', lang: 'عربي' }
 };
-let state;
-try { state = JSON.parse(localStorage.getItem(STORAGE_KEY)) || null; } catch { state = null; }
+// This adapter is the only persistence boundary. Replace its two methods with
+// API calls later without changing the UI data contract or view logic.
+const tripRepository = {
+  load() { try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || null; } catch { return null; } },
+  save(nextState) { localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState)); }
+};
+let state = tripRepository.load();
 if (!state || !Array.isArray(state.trips) || !state.trips.length) {
-  state = { language: 'ar', activeTrip: 0, profile: {name:'يامن', nationality:''}, preferences: {theme:'system'}, trips: [{ name: 'رحلة طوكيو', country: 'اليابان', currency: 'USD', days: 7, travelers: {adults:2,children:0,infants:0,women:1,men:1}, budget: 2000, spent: 1280, stops: { 0: seedStops }, saved: ['معبد سينسوجي', 'حديقة أوينو'], checklist: ['جواز السفر', 'تأكيد السكن'], checkedItems: [], notes: '', chat: [], bookings: [{type:'فندق',name:'Hotel Gracery Shinjuku',date:'12–19 مايو',icon:'🏨'}], documents: [{name:'تأكيد السكن.pdf',type:'PDF'}], expenses: [{name:'حجوزات مخططة',amount:1280}], interests:['food','culture'] }] };
+  state = { language: 'ar', activeTrip: 0, profile: {name:'يامن', nationality:''}, preferences: {theme:'system'}, trips: [{ id:'tokyo-demo', name: 'رحلة طوكيو', country: 'اليابان', destinations:[{id:'tokyo',city:'طوكيو',country:'اليابان',order:1}], currency: 'USD', days: 7, travelers: {adults:2,children:0,infants:0,women:1,men:1}, budget: 2000, spent: 1280, stops: { 0: seedStops }, saved: ['معبد سينسوجي', 'حديقة أوينو'], checklist: ['جواز السفر', 'تأكيد السكن'], checkedItems: [], notes: '', chat: [], bookings: [{type:'فندق',name:'Hotel Gracery Shinjuku',date:'12–19 مايو',icon:'🏨'}], documents: [{name:'تأكيد السكن.pdf',type:'PDF'}], expenses: [{name:'حجوزات مخططة',amount:1280}], interests:['food','culture'] }] };
 }
 state.profile ||= {name:'يامن', nationality:''}; state.preferences ||= {theme:'system'};
 const legacyInterestIds = { 'طعام':'food', 'ثقافة':'culture', 'طبيعة':'nature', 'تسوق':'shopping', 'ليل':'nightlife', 'عائلات':'family', 'Food':'food', 'Culture':'culture', 'Nature':'nature', 'Shopping':'shopping', 'Nightlife':'nightlife', 'Family':'family' };
 state.trips.forEach((item, index) => {
   item.currency ||= 'USD';
+  item.id ||= `trip-${index + 1}`; item.destinations ||= [{id:`destination-${index + 1}`,city:item.country || '',country:item.country || '',order:1}];
   if (typeof item.travelers === 'number') item.travelers = {adults:item.travelers,children:0,infants:0,women:0,men:0};
   item.travelers ||= {adults:1,children:0,infants:0,women:0,men:0};
   item.checklist ||= index === state.activeTrip ? (state.checklist || []) : []; item.checkedItems ||= [];
@@ -33,10 +39,11 @@ state.trips.forEach((item, index) => {
 });
 let selectedDay = 0;
 const $ = (selector) => document.querySelector(selector);
-const save = () => localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+const save = () => tripRepository.save(state);
 const trip = () => state.trips[state.activeTrip];
 const tripData = () => trip();
 const travelerTotal = (item = trip()) => item.travelers.adults + item.travelers.children + item.travelers.infants;
+const destinationNames = (item = trip()) => item.destinations.map(destination => destination.city || destination.country).filter(Boolean).join(' → ');
 const t = (key) => translations[state.language][key];
 const formatMoney = (amount, currency = trip().currency) => new Intl.NumberFormat(state.language === 'ar' ? 'ar' : 'en', { style: 'currency', currency, maximumFractionDigits: currency === 'JPY' ? 0 : 2 }).format(amount);
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
@@ -56,7 +63,7 @@ function openModal({title, description='', fields=[], submitLabel, onSubmit, dan
 function confirmAction({title, description, onConfirm}) { openModal({title, description, fields:[], submitLabel:state.language==='ar'?'تأكيد':'Confirm', onSubmit:() => { onConfirm(); }, danger:true}); }
 const interests = [{id:'food',ar:'طعام',en:'Food'},{id:'culture',ar:'ثقافة',en:'Culture'},{id:'nature',ar:'طبيعة',en:'Nature'},{id:'shopping',ar:'تسوق',en:'Shopping'},{id:'nightlife',ar:'ليل',en:'Nightlife'},{id:'family',ar:'عائلات',en:'Family'}];
 function prototypeStops(current) {
-  const destination = current.country || (state.language === 'ar' ? 'الوجهة' : 'your destination');
+  const destination = current.destinations?.[0]?.city || current.country || (state.language === 'ar' ? 'الوجهة' : 'your destination');
   const isTokyo = /طوكيو|japan|tokyo|اليابان/i.test(destination);
   if (isTokyo) return seedStops.map(stop => ({...stop}));
   const copy = state.language === 'ar';
@@ -89,6 +96,14 @@ function renderBudget() {
   $('.progress i').style.width = `${percentage}%`;
   $('.budgetrow small').textContent = `${t('left')} ${formatMoney(Math.max(0, current.budget - current.spent))}`;
 }
+function renderRouteMap() {
+  const container = $('#routeMapContent');
+  if (!container) return;
+  const copy = state.language === 'ar';
+  const destinations = trip().destinations;
+  container.innerHTML = destinations.map((destination, index) => `<div class="route-node"><span class="route-number">${index + 1}</span><div><strong>${escapeHtml(destination.city || destination.country)}</strong><small>${escapeHtml(destination.country || (copy ? 'وجهة الرحلة' : 'Trip destination'))}</small></div>${index < destinations.length - 1 ? '<span class="route-arrow">←</span>' : ''}</div>`).join('') || `<p>${copy?'أضف وجهة لعرض المسار.':'Add a destination to see the route.'}</p>`;
+  $('.mapbadge').textContent = copy ? `🗺️　مسار الرحلة · ${destinations.length} ${destinations.length === 1 ? 'مدينة' : 'مدن'}` : `🗺️　Trip route · ${destinations.length} ${destinations.length === 1 ? 'city' : 'cities'}`;
+}
 function translate() {
   const en = state.language === 'en';
   document.documentElement.lang = state.language;
@@ -107,18 +122,22 @@ function translate() {
   $('.stats .pill:nth-child(2)').textContent = `☀️　${t('weather')}`;
   $('.crumb').innerHTML = en ? `Workspace　/　My trips　/　<b>${escapeHtml(trip().name)}</b>` : `مساحة العمل　/　رحلاتي　/　<b>${escapeHtml(trip().name)}</b>`;
   $('#tripTitle').textContent = trip().name;
-  $('#tripMeta').textContent = `${trip().country} · ${trip().days} ${en ? 'days' : 'أيام'} · ${travelerTotal()} ${en ? 'travelers' : 'مسافرين'}`;
-  const isTokyo = /طوكيو|japan|tokyo|اليابان/i.test(trip().country || '');
-  $('.mapbadge').textContent = en ? `🗺️　${isTokyo ? 'Tokyo trip map' : 'Prototype trip map'}` : `🗺️　${isTokyo ? 'خريطة رحلة طوكيو' : 'خريطة رحلة تجريبية'}`;
-  const labels = isTokyo ? ['Shinjuku','Shibuya','Ueno','Tokyo Bay'] : [trip().country, en ? 'Suggested stop' : 'محطة مقترحة', en ? 'Day one' : 'اليوم الأول', en ? 'Trip area' : 'منطقة الرحلة'];
-  document.querySelectorAll('.maplabel').forEach((label, index) => { label.textContent = labels[index]; });
+  $('#tripMeta').textContent = `${destinationNames()} · ${trip().days} ${en ? 'days' : 'أيام'} · ${travelerTotal()} ${en ? 'travelers' : 'مسافرين'}`;
+  renderRouteMap();
   renderDays(); renderStops(); renderBudget();
   if (activeView !== 'home') showView(activeView);
 }
 function renderTrip() {
   $('#tripTitle').textContent = trip().name;
-  $('#tripMeta').textContent = `${trip().country} · ${trip().days} ${state.language === 'ar' ? 'أيام' : 'days'} · ${travelerTotal()} ${state.language === 'ar' ? 'مسافرين' : 'travelers'}`;
+  $('#tripMeta').textContent = `${destinationNames()} · ${trip().days} ${state.language === 'ar' ? 'أيام' : 'days'} · ${travelerTotal()} ${state.language === 'ar' ? 'مسافرين' : 'travelers'}`;
   renderDays(); renderStops(); renderBudget();
+}
+function destinationRowHtml(city = '', country = '', removable = false) {
+  const copy = state.language === 'ar';
+  return `<div class="destination-row" data-destination-row><label>${copy?'المدينة':'City'}<input data-destination-city value="${escapeHtml(city)}" placeholder="${copy?'مثال: روما':'Example: Rome'}"></label><label>${copy?'الدولة':'Country'}<input data-destination-country value="${escapeHtml(country)}" placeholder="${copy?'مثال: إيطاليا':'Example: Italy'}"></label>${removable ? `<button type="button" class="remove-destination" data-remove-destination aria-label="${copy?'حذف الوجهة':'Remove destination'}">×</button>` : `<span></span>`}</div>`;
+}
+function wireDestinationRemoval() {
+  document.querySelectorAll('[data-remove-destination]').forEach(button => { button.onclick = () => { button.closest('[data-destination-row]')?.remove(); }; });
 }
 
 let activeView = 'home';
@@ -136,12 +155,12 @@ function showView(view) {
   const head = `<div class="feature-head"><div><h2>${titles[view]}</h2><p>${descriptions[view]}</p></div></div>`;
   let body = '';
   if (view === 'trips') {
-    body = `<div class="feature-grid trip-grid">${state.trips.map((item,index)=>`<article class="feature-card trip-card"><div class="trip-card-top"><span class="trip-flag">✈</span><span>${index === state.activeTrip ? (copy?'الرحلة الحالية':'Current trip') : (copy?'رحلة محفوظة':'Saved trip')}</span></div><h3>${escapeHtml(item.name)}</h3><p>${escapeHtml(item.country || (copy?'الوجهة لم تُحدد':'Destination not set'))} · ${item.days} ${copy?'أيام':'days'}</p><small>${formatMoney(item.budget,item.currency)} · ${item.currency}</small><button class="feature-action" data-open-trip="${index}">${copy?'افتح الرحلة':'Open trip'}</button></article>`).join('')}<article class="feature-card create-card"><span class="create-plus">＋</span><h3>${copy?'خطّط لرحلة جديدة':'Plan a new trip'}</h3><p>${copy?'ابدأ بالوجهة والتواريخ والميزانية.':'Start with the destination, dates, and budget.'}</p><button class="primary" data-create-view>${copy?'إنشاء رحلة':'Create trip'}</button></article></div>`;
+    body = `<div class="feature-grid trip-grid">${state.trips.map((item,index)=>`<article class="feature-card trip-card"><div class="trip-card-top"><span class="trip-flag">✈</span><span>${index === state.activeTrip ? (copy?'الرحلة الحالية':'Current trip') : (copy?'رحلة محفوظة':'Saved trip')}</span></div><h3>${escapeHtml(item.name)}</h3><p>${escapeHtml(destinationNames(item) || (copy?'الوجهة لم تُحدد':'Destination not set'))} · ${item.days} ${copy?'أيام':'days'}</p><small>${formatMoney(item.budget,item.currency)} · ${item.currency}</small><button class="feature-action" data-open-trip="${index}">${copy?'افتح الرحلة':'Open trip'}</button></article>`).join('')}<article class="feature-card create-card"><span class="create-plus">＋</span><h3>${copy?'خطّط لرحلة جديدة':'Plan a new trip'}</h3><p>${copy?'ابدأ بالوجهة والتواريخ والميزانية.':'Start with the destination, dates, and budget.'}</p><button class="primary" data-create-view>${copy?'إنشاء رحلة':'Create trip'}</button></article></div>`;
   } else if (view === 'create') {
     const options = currencies.map(([code,label])=>`<option value="${code}">${label}</option>`).join('');
-    body = `<form id="createTripForm" class="create-form" novalidate><section class="feature-card"><div class="step-label">01</div><h3>${copy?'إلى أين تريد الذهاب؟':'Where do you want to go?'}</h3><label>${copy?'اسم الرحلة':'Trip name'}<input id="newTripName" data-field="name" placeholder="${copy?'مثال: صيف إيطاليا':'Example: Italy summer'}"><small class="form-field-error" data-error="name"></small></label><label>${copy?'الوجهة':'Destination'}<input id="newTripCountry" data-field="country" placeholder="${copy?'مثال: روما، إيطاليا':'Example: Rome, Italy'}"><small class="form-field-error" data-error="country"></small></label></section><section class="feature-card"><div class="step-label">02</div><h3>${copy?'من المسافر؟':'Who is traveling?'}</h3><div class="traveler-grid"><label>${copy?'بالغون':'Adults'}<input id="newTripAdults" data-field="adults" type="number" min="1" max="20" value="1"><small class="form-field-error" data-error="adults"></small></label><label>${copy?'أطفال':'Children'}<input id="newTripChildren" data-field="children" type="number" min="0" max="20" value="0"><small class="form-field-error" data-error="children"></small></label><label>${copy?'رضع':'Infants'}<input id="newTripInfants" data-field="infants" type="number" min="0" max="10" value="0"><small class="form-field-error" data-error="infants"></small></label></div><p class="traveler-note">${copy?'تفاصيل البالغين تساعد النموذج على تحسين الاقتراحات، وهي اختيارية.':'Adult details help personalize prototype suggestions and are optional.'}</p><div class="form-split"><label>${copy?'نساء بالغات':'Adult women'}<input id="newTripWomen" data-field="gender" type="number" min="0" max="20" value="0"></label><label>${copy?'رجال بالغون':'Adult men'}<input id="newTripMen" data-field="gender" type="number" min="0" max="20" value="0"></label></div><small class="form-field-error" data-error="gender"></small></section><section class="feature-card"><div class="step-label">03</div><h3>${copy?'تفاصيل الرحلة':'Trip details'}</h3><div class="form-split"><label>${copy?'عدد الأيام':'Number of days'}<input id="newTripDays" data-field="days" type="number" min="1" max="30" value="5"><small class="form-field-error" data-error="days"></small></label><label>${copy?'العملة':'Currency'}<select id="newTripCurrency">${options}</select></label></div><label>${copy?'الميزانية المتوقعة':'Expected budget'}<input id="newTripBudget" data-field="budget" type="number" min="0" placeholder="1500"><small class="form-field-error" data-error="budget"></small></label><p class="form-help">${copy?'يمكنك تعديل الميزانية وإضافة المصروفات لاحقًا.':'You can edit the budget and add expenses later.'}</p></section><div class="form-actions"><button type="button" class="feature-action" data-cancel-create>${copy?'إلغاء':'Cancel'}</button><button class="primary" type="submit">${copy?'أنشئ خطتي':'Create my plan'} →</button></div><div id="createError" class="form-error" role="alert"></div></form>`;
+    body = `<form id="createTripForm" class="create-form" novalidate><section class="feature-card ai-brief"><div class="step-label">AI</div><h3>${copy?'احكِ للمساعد عن رحلتك':'Tell AI about your trip'}</h3><p>${copy?'مثال: بدي رحلة عائلية 7 أيام بين روما وفلورنسا بميزانية 2500 دولار.':'Example: A 7-day family trip between Rome and Florence with a $2500 budget.'}</p><textarea id="aiBrief" placeholder="${copy?'اكتب خطتك كما تحبها…':'Describe the trip in your own words…'}"></textarea><button type="button" class="primary" id="aiFillTrip">✨ ${copy?'حضّر لي الخطة':'Prepare my plan'}</button><div id="aiReview" class="ai-review" hidden></div></section><section class="feature-card"><div class="step-label">01</div><h3>${copy?'الوجهات':'Destinations'}</h3><label>${copy?'اسم الرحلة':'Trip name'}<input id="newTripName" data-field="name" placeholder="${copy?'مثال: صيف إيطاليا':'Example: Italy summer'}"><small class="form-field-error" data-error="name"></small></label><div id="newTripDestinations" class="destinations-list">${destinationRowHtml('', '', false)}</div><button type="button" class="feature-action" id="addDestination">＋ ${copy?'أضف وجهة':'Add destination'}</button><small class="form-field-error" data-error="destinations"></small></section><section class="feature-card"><div class="step-label">02</div><h3>${copy?'من المسافر؟':'Who is traveling?'}</h3><div class="traveler-grid"><label>${copy?'بالغون':'Adults'}<input id="newTripAdults" data-field="adults" type="number" min="1" max="20" value="1"><small class="form-field-error" data-error="adults"></small></label><label>${copy?'أطفال':'Children'}<input id="newTripChildren" data-field="children" type="number" min="0" max="20" value="0"><small class="form-field-error" data-error="children"></small></label><label>${copy?'رضع':'Infants'}<input id="newTripInfants" data-field="infants" type="number" min="0" max="10" value="0"><small class="form-field-error" data-error="infants"></small></label></div><p class="traveler-note">${copy?'تفاصيل البالغين تساعد النموذج على تحسين الاقتراحات، وهي اختيارية.':'Adult details help personalize prototype suggestions and are optional.'}</p><div class="form-split"><label>${copy?'نساء بالغات':'Adult women'}<input id="newTripWomen" data-field="gender" type="number" min="0" max="20" value="0"></label><label>${copy?'رجال بالغون':'Adult men'}<input id="newTripMen" data-field="gender" type="number" min="0" max="20" value="0"></label></div><small class="form-field-error" data-error="gender"></small></section><section class="feature-card"><div class="step-label">03</div><h3>${copy?'تفاصيل الرحلة':'Trip details'}</h3><div class="trip-details-grid"><label>${copy?'عدد الأيام':'Number of days'}<input id="newTripDays" data-field="days" type="number" min="1" max="30" value="5"><small class="form-field-error" data-error="days"></small></label><label>${copy?'العملة':'Currency'}<select id="newTripCurrency">${options}</select></label><label>${copy?'الميزانية':'Budget'}<input id="newTripBudget" data-field="budget" type="number" min="0" placeholder="1500"><small class="form-field-error" data-error="budget"></small></label></div><p class="form-help">${copy?'يمكنك تعديل الميزانية وإضافة المصروفات لاحقًا.':'You can edit the budget and add expenses later.'}</p></section><div class="form-actions"><button type="button" class="feature-action" data-cancel-create>${copy?'إلغاء':'Cancel'}</button><button class="primary" id="createTripSubmit" type="submit">${copy?'أنشئ خطتي':'Create my plan'} →</button></div><div id="createError" class="form-error" role="alert"></div></form>`;
   } else if (view === 'planner') {
-    body = `<div class="feature-card planner-card"><h3>${copy?'ما الذي يهمك في هذه الرحلة؟':'What matters on this trip?'}</h3><p>${copy?'اختَر ما يناسبك، وسينعكس الاختيار على اقتراح اليوم الأول.':'Choose your interests. They shape the suggested first day.'}</p><div class="interest-list">${interests.map(item=>`<button class="interest ${tripData().interests.includes(item.id)?'chosen':''}" data-interest="${item.id}" aria-pressed="${tripData().interests.includes(item.id)}">${copy?item.ar:item.en}</button>`).join('')}</div><button class="primary" data-generate-plan>${copy?'✨ أنشئ خطة مبدئية':'✨ Generate a starter plan'}</button></div><div class="feature-grid"><article class="feature-card"><small>${copy?'الوجهة':'Destination'}</small><h3>${escapeHtml(trip().country)}</h3></article><article class="feature-card"><small>${copy?'مدة الرحلة':'Trip length'}</small><h3>${trip().days} ${copy?'أيام':'days'}</h3></article><article class="feature-card"><small>${copy?'الميزانية':'Budget'}</small><h3>${formatMoney(trip().budget)}</h3></article></div>`;
+    body = `<div class="feature-card planner-card"><h3>${copy?'ما الذي يهمك في هذه الرحلة؟':'What matters on this trip?'}</h3><p>${copy?'اختَر ما يناسبك، وسينعكس الاختيار على اقتراح اليوم الأول.':'Choose your interests. They shape the suggested first day.'}</p><div class="interest-list">${interests.map(item=>`<button class="interest ${tripData().interests.includes(item.id)?'chosen':''}" data-interest="${item.id}" aria-pressed="${tripData().interests.includes(item.id)}">${copy?item.ar:item.en}</button>`).join('')}</div><button class="primary" data-generate-plan>${copy?'✨ أنشئ خطة مبدئية':'✨ Generate a starter plan'}</button></div><div class="feature-grid"><article class="feature-card"><small>${copy?'الوجهات':'Destinations'}</small><h3>${escapeHtml(destinationNames())}</h3></article><article class="feature-card"><small>${copy?'مدة الرحلة':'Trip length'}</small><h3>${trip().days} ${copy?'أيام':'days'}</h3></article><article class="feature-card"><small>${copy?'الميزانية':'Budget'}</small><h3>${formatMoney(trip().budget)}</h3></article></div>`;
   } else if (view === 'explore') {
     const places = prototypeStops(trip()).map(stop => [stop.icon, stop.name, stop.detail]);
     body = `<div class="feature-grid">${places.map(([icon,name,desc])=>`<article class="feature-card"><span>${icon}</span><h3>${name}</h3><p>${desc}</p><button class="feature-action" data-save-place="${escapeHtml(name)}">${copy?'♡　احفظ المكان':'♡　Save place'}</button></article>`).join('')}</div>`;
@@ -175,6 +194,18 @@ function showView(view) {
   wireFeatureActions();
 }
 function wireFeatureActions() {
+  $('#addDestination')?.addEventListener('click', () => { $('#newTripDestinations').insertAdjacentHTML('beforeend', destinationRowHtml('', '', true)); wireDestinationRemoval(); });
+  wireDestinationRemoval();
+  $('#aiFillTrip')?.addEventListener('click', () => {
+    const brief = $('#aiBrief').value.trim(); if (!brief) { $('#aiReview').textContent = state.language === 'ar' ? 'اكتب وصفًا قصيرًا لرحلتك أولًا.' : 'Write a short trip description first.'; $('#aiReview').hidden = false; return; }
+    const copy = state.language === 'ar'; const days = brief.match(/(\d+)\s*(?:أيام|يوم|days?|day)/i); const budget = brief.match(/(?:ميزانية|budget)[^\d]*(\d+)/i) || brief.match(/(\d+)\s*(?:\$|دولار|usd)/i);
+    const cityMatches = [{city:'روما',country:'إيطاليا',keys:['روما','rome']},{city:'فلورنسا',country:'إيطاليا',keys:['فلورنسا','florence']},{city:'طوكيو',country:'اليابان',keys:['طوكيو','tokyo']},{city:'دبي',country:'الإمارات',keys:['دبي','dubai']},{city:'باريس',country:'فرنسا',keys:['باريس','paris']},{city:'إسطنبول',country:'تركيا',keys:['اسطنبول','إسطنبول','istanbul']}].filter(item => item.keys.some(key => brief.toLowerCase().includes(key)));
+    if (days) $('#newTripDays').value = Math.min(30, Number(days[1])); if (budget) $('#newTripBudget').value = budget[1];
+    if (/عائل|family/i.test(brief)) { $('#newTripAdults').value = '2'; $('#newTripChildren').value = '1'; }
+    if (cityMatches.length) { $('#newTripDestinations').innerHTML = cityMatches.map((item,index) => destinationRowHtml(item.city,item.country,index>0)).join(''); wireDestinationRemoval(); if (!$('#newTripName').value) $('#newTripName').value = copy ? `رحلة ${cityMatches.map(item=>item.city).join(' و')}` : `${cityMatches.map(item=>item.city).join(' & ')} trip`; }
+    const review = $('#aiReview'); review.textContent = copy ? 'المساعد ملأ البيانات المبدئية. عدّل أي حقل إن أردت، ثم اضغط «موافق وأنشئ الرحلة».' : 'AI filled a starter plan. Edit any field if needed, then approve and create the trip.'; review.hidden = false;
+    $('#createTripSubmit').textContent = copy ? 'موافق وأنشئ الرحلة' : 'Approve & create trip';
+  });
   $('#profileForm')?.addEventListener('submit', event => { event.preventDefault(); const name=$('#profileName').value.trim(), nationality=$('#profileNationality').value; const error=$('#profileError'); if(!name || !nationality){error.textContent=state.language==='ar'?'أدخل الاسم واختر الجنسية.':'Enter your name and choose a nationality.';return;} state.profile={name,nationality};save();translate();showView('profile');showToast(state.language==='ar'?'تم حفظ ملفك الشخصي.':'Profile saved.'); });
   document.querySelectorAll('[data-apply-suggestion]').forEach(button => button.addEventListener('click', () => { const index=Number(button.dataset.applySuggestion); const ideas=prototypeStops(trip()); const stop=index===0?ideas[0]:{time:'13:00',name:state.language==='ar'?`تجربة طعام محلي في ${trip().country}`:`Local food in ${trip().country}`,detail:state.language==='ar'?'اقتراح تجريبي':'Prototype suggestion',length:state.language==='ar'?'ساعة':'1 hour',icon:'🍽️'}; trip().stops[0] ||= []; if(!trip().stops[0].some(item=>item.name===stop.name)) trip().stops[0].push(stop); save();showToast(state.language==='ar'?'تمت إضافة الاقتراح لليوم الأول.':'Suggestion added to day one.');showView('home');renderStops(); }));
   document.querySelectorAll('[data-adjust-budget]').forEach(button => button.addEventListener('click', () => { const reserve=Math.round(trip().budget*.15); showToast(state.language==='ar'?`احجز ${formatMoney(reserve)} كاحتياطي.`:`Keep ${formatMoney(reserve)} as a buffer.`); }));
@@ -194,11 +225,12 @@ function wireFeatureActions() {
   $('#createTripForm')?.addEventListener('submit', event => {
     event.preventDefault();
     const copy = state.language === 'ar';
-    const name = $('#newTripName').value.trim(), country = $('#newTripCountry').value.trim();
+    const name = $('#newTripName').value.trim();
+    const destinations = [...document.querySelectorAll('[data-destination-row]')].map((row,index) => ({id:`destination-${Date.now()}-${index}`,city:row.querySelector('[data-destination-city]').value.trim(),country:row.querySelector('[data-destination-country]').value.trim(),order:index + 1})).filter(destination => destination.city || destination.country);
     const days = Number($('#newTripDays').value), adults = Number($('#newTripAdults').value), children = Number($('#newTripChildren').value), infants = Number($('#newTripInfants').value), women = Number($('#newTripWomen').value), men = Number($('#newTripMen').value), budget = Number($('#newTripBudget').value), currency = $('#newTripCurrency').value;
     const errors = {};
     if (!name) errors.name = copy ? 'اكتب اسمًا للرحلة.' : 'Add a name for the trip.';
-    if (!country) errors.country = copy ? 'اكتب المدينة أو البلد المقصود.' : 'Add the destination city or country.';
+    if (!destinations.length || destinations.some(destination => !destination.city || !destination.country)) errors.destinations = copy ? 'أضف مدينة ودولة لكل وجهة.' : 'Add a city and country for every destination.';
     if (!Number.isFinite(adults) || adults < 1) errors.adults = copy ? 'يجب أن يكون هناك بالغ واحد على الأقل.' : 'At least one adult is required.';
     if (!Number.isFinite(children) || children < 0) errors.children = copy ? 'أدخل عددًا صحيحًا للأطفال.' : 'Enter a valid number of children.';
     if (!Number.isFinite(infants) || infants < 0) errors.infants = copy ? 'أدخل عددًا صحيحًا للرضع.' : 'Enter a valid number of infants.';
@@ -211,7 +243,8 @@ function wireFeatureActions() {
     const error = $('#createError');
     if (Object.keys(errors).length) { error.innerHTML = `<strong>${copy?'راجع البيانات التالية:':'Please review the following:'}</strong><ul>${Object.values(errors).map(message=>`<li>${escapeHtml(message)}</li>`).join('')}</ul>`; error.classList.add('show'); document.querySelector('.input-invalid')?.focus(); return; }
     error.textContent = ''; error.classList.remove('show');
-    state.trips.push({ name, country, currency, days: Math.min(30, days), travelers:{adults,children,infants,women,men}, budget, spent: 0, stops: {}, saved: [], checklist: [], checkedItems: [], notes: '', chat: [], bookings: [], documents: [], expenses: [], interests: [] });
+    const primaryDestination = destinations[0];
+    state.trips.push({ id:`trip-${Date.now()}`, name, country:primaryDestination.country, destinations, currency, days: Math.min(30, days), travelers:{adults,children,infants,women,men}, budget, spent: 0, stops: {}, saved: [], checklist: [], checkedItems: [], notes: '', chat: [], bookings: [], documents: [], expenses: [], interests: [] });
     state.activeTrip = state.trips.length - 1; selectedDay = 0; save(); translate(); showView('home'); showToast(state.language === 'ar' ? 'تم إنشاء رحلتك. أضف أماكنك أو استكشف اقتراحاتنا.' : 'Trip created. Add your places or explore suggestions.');
   });
   document.querySelectorAll('[data-save-place]').forEach(button => button.addEventListener('click', () => { const name=button.dataset.savePlace; if(!tripData().saved.includes(name)) { tripData().saved.push(name); showToast(state.language==='ar'?'تم حفظ المكان.':'Place saved.'); } save(); showView(activeView); }));
