@@ -1,10 +1,10 @@
 // Front end prototype data is kept in the browser. Replace this store with API calls later.
 const STORAGE_KEY = 'travel-companion.prototype.v1';
 const seedStops = [
-  { time: '09:00', name: 'معبد سينسوجي', detail: 'أساكوسا · معلم ثقافي', length: 'ساعة ونصف', icon: '⛩️', mapX: 28, mapY: 36, travelFromPrevious: 'بداية اليوم' },
-  { time: '11:30', name: 'شارع ناكاميسي', detail: 'أساكوسا · تسوق ومأكولات', length: 'ساعة', icon: '🍡', mapX: 42, mapY: 46, travelFromPrevious: '٤ دقائق مشيًا' },
-  { time: '13:00', name: 'غداء في أساكوسا', detail: 'مطعم محلي · ياباني', length: 'ساعة', icon: '🍜', mapX: 53, mapY: 58, travelFromPrevious: '٨ دقائق مشيًا' },
-  { time: '15:00', name: 'حديقة أوينو', detail: 'تايتو · طبيعة واسترخاء', length: 'ساعتان', icon: '🌿', mapX: 67, mapY: 31, travelFromPrevious: '١٨ دقيقة بالتاكسي' }
+  { time: '09:00', name: 'ساحة الجمهورية', detail: 'يريفان · قلب المدينة', length: 'ساعة ونصف', icon: '⛲', travelFromPrevious: 'بداية اليوم' },
+  { time: '11:00', name: 'سوق فيرنيستاج', detail: 'يريفان · حرف ومقتنيات محلية', length: 'ساعة', icon: '🧿', travelFromPrevious: '٨ دقائق مشيًا' },
+  { time: '13:00', name: 'مجمع الكاسكيد', detail: 'يريفان · فن وإطلالة المدينة', length: 'ساعتان', icon: '🪜', travelFromPrevious: '١٢ دقيقة بالتاكسي' },
+  { time: '16:00', name: 'ماتناداران', detail: 'يريفان · مخطوطات وتاريخ', length: 'ساعة ونصف', icon: '📜', travelFromPrevious: '٧ دقائق مشيًا' }
 ];
 const currencies = [
   ['USD', 'US Dollar · $'], ['AED', 'UAE Dirham · د.إ'], ['SAR', 'Saudi Riyal · ر.س'],
@@ -22,14 +22,14 @@ const tripRepository = {
 };
 let state = tripRepository.load();
 if (!state || !Array.isArray(state.trips) || !state.trips.length) {
-  state = { language: 'ar', activeTrip: 0, profile: {name:'يامن', nationality:''}, preferences: {theme:'system'}, trips: [{ id:'tokyo-demo', name: 'رحلة طوكيو', country: 'اليابان', destinations:[{id:'tokyo',city:'طوكيو',country:'اليابان',order:1}], currency: 'USD', days: 7, travelers: {adults:2,children:0,infants:0,women:1,men:1}, budget: 2000, spent: 1280, stops: { 0: seedStops }, saved: ['معبد سينسوجي', 'حديقة أوينو'], checklist: ['جواز السفر', 'تأكيد السكن'], checkedItems: [], notes: '', chat: [], bookings: [{type:'فندق',name:'Hotel Gracery Shinjuku',date:'12–19 مايو',icon:'🏨'}], documents: [{name:'تأكيد السكن.pdf',type:'PDF'}], expenses: [{name:'حجوزات مخططة',amount:1280}], interests:['food','culture'] }] };
+  state = { language: 'ar', activeTrip: 0, profile: {name:'يامن', nationality:''}, preferences: {theme:'system'}, trips: [{ id:'yerevan-demo', name: 'رحلة أرمينيا', country: 'أرمينيا', destinations:[{id:'yerevan',city:'يريفان',country:'أرمينيا',order:1}], currency: 'USD', days: 5, travelers: {adults:2,children:0,infants:0,women:1,men:1}, budget: 1200, spent: 380, stops: { 0: seedStops }, saved: ['ساحة الجمهورية', 'مجمع الكاسكيد'], checklist: ['جواز السفر', 'تأكيد السكن'], checkedItems: [], notes: '', chat: [], bookings: [{type:'فندق',name:'Republica Hotel Yerevan',date:'12–17 مايو',icon:'🏨'}], documents: [{name:'تأكيد السكن.pdf',type:'PDF'}], expenses: [{name:'حجوزات مخططة',amount:380}], interests:['food','culture'] }] };
 }
 state.profile ||= {name:'يامن', nationality:'', weatherPreferences:[], dietaryPreferences:[], transportPreferences:[], tripTypes:[]}; state.profile.weatherPreferences ||= state.profile.weatherPreference ? [state.profile.weatherPreference] : []; state.profile.dietaryPreferences ||= []; state.profile.transportPreferences ||= []; state.profile.tripTypes ||= []; delete state.profile.weatherPreference; state.preferences ||= {theme:'system'};
 const legacyInterestIds = { 'طعام':'food', 'ثقافة':'culture', 'طبيعة':'nature', 'تسوق':'shopping', 'ليل':'nightlife', 'عائلات':'family', 'Food':'food', 'Culture':'culture', 'Nature':'nature', 'Shopping':'shopping', 'Nightlife':'nightlife', 'Family':'family' };
 state.trips.forEach((item, index) => {
   item.currency ||= 'USD';
   item.id ||= `trip-${index + 1}`; item.destinations ||= [{id:`destination-${index + 1}`,city:item.country || '',country:item.country || '',order:1}];
-  if (item.id === 'tokyo-demo' && item.destinations[0]?.city === 'اليابان') item.destinations[0].city = 'طوكيو';
+  if (item.id === 'tokyo-demo') { item.id='yerevan-demo'; item.name='رحلة أرمينيا'; item.country='أرمينيا'; item.destinations=[{id:'yerevan',city:'يريفان',country:'أرمينيا',order:1}]; item.days=5; item.budget=1200; item.spent=380; item.stops={0:seedStops.map(stop=>({...stop}))}; item.saved=['ساحة الجمهورية','مجمع الكاسكيد']; item.bookings=[{type:'فندق',name:'Republica Hotel Yerevan',date:'12–17 مايو',icon:'🏨'}]; item.expenses=[{name:'حجوزات مخططة',amount:380}]; }
   if (typeof item.travelers === 'number') item.travelers = {adults:item.travelers,children:0,infants:0,women:0,men:0};
   item.travelers ||= {adults:1,children:0,infants:0,women:0,men:0};
   item.checklist ||= index === state.activeTrip ? (state.checklist || []) : []; item.checkedItems ||= [];
@@ -65,8 +65,8 @@ function confirmAction({title, description, onConfirm}) { openModal({title, desc
 const interests = [{id:'food',ar:'طعام',en:'Food'},{id:'culture',ar:'ثقافة',en:'Culture'},{id:'nature',ar:'طبيعة',en:'Nature'},{id:'shopping',ar:'تسوق',en:'Shopping'},{id:'nightlife',ar:'ليل',en:'Nightlife'},{id:'family',ar:'عائلات',en:'Family'}];
 function prototypeStops(current) {
   const destination = current.destinations?.[0]?.city || current.country || (state.language === 'ar' ? 'الوجهة' : 'your destination');
-  const isTokyo = /طوكيو|japan|tokyo|اليابان/i.test(destination);
-  if (isTokyo) return seedStops.map(stop => ({...stop}));
+  const isYerevan = /يريفان|yerevan|armenia|أرمينيا/i.test(destination);
+  if (isYerevan) return seedStops.map(stop => ({...stop}));
   const copy = state.language === 'ar';
   const selected = current.interests || [];
   const first = selected.includes('nature') ? (copy ? `حديقة رئيسية في ${destination}` : `A main park in ${destination}`) : (copy ? `استكشاف مركز ${destination}` : `Explore central ${destination}`);
@@ -107,14 +107,12 @@ function renderRouteMap() {
   if (!container) return;
   const copy = state.language === 'ar';
   const destinations = Array.isArray(trip().destinations) && trip().destinations.length ? trip().destinations : [{city:trip().country || (copy?'وجهتك':'Your destination'),country:trip().country || ''}];
-  const positions = [[28,34],[68,46],[42,72],[76,76],[18,62]];
-  const mapSvg = `<svg class="map-canvas" viewBox="0 0 800 500" preserveAspectRatio="none" aria-hidden="true"><rect width="800" height="500" fill="#F5F8F5"/><path d="M0 385C132 324 220 402 341 341S556 211 800 275V500H0Z" fill="#D9ECEC"/><path d="M-20 84L240 160 402 78 672 154 830 78" fill="none" stroke="#FFFFFF" stroke-width="24"/><path d="M102 -10L197 133 126 288 260 512M463 -8L410 164 510 269 462 510M720 -8L650 175 755 333" fill="none" stroke="#FFFFFF" stroke-width="18"/><path d="M-20 84L240 160 402 78 672 154 830 78M102 -10L197 133 126 288 260 512M463 -8L410 164 510 269 462 510M720 -8L650 175 755 333" fill="none" stroke="#DDE7E1" stroke-width="2"/><path d="M52 270c42-54 110-46 132 7 17 42-20 88-76 84-49-3-79-47-56-91Z" fill="#DDEEDA"/><rect x="542" y="54" width="86" height="55" rx="10" fill="#E8F0E9"/><rect x="654" y="180" width="92" height="62" rx="10" fill="#E8F0E9"/><rect x="282" y="231" width="82" height="57" rx="10" fill="#E8F0E9"/><rect x="550" y="338" width="106" height="58" rx="10" fill="#E8F0E9"/><text x="574" y="87" fill="#82968B" font-size="13">CENTRAL</text><text x="683" y="216" fill="#82968B" font-size="13">OLD TOWN</text><text x="572" y="372" fill="#82968B" font-size="13">RIVERSIDE</text></svg>`;
   const dayStops = trip().stops[selectedDay] || [];
-  const fallbackPositions = [[28,36],[42,46],[53,58],[67,31]];
-  const stopMarkers = dayStops.map((stop,index) => { const [x,y] = fallbackPositions[index % fallbackPositions.length]; return `<button type="button" class="stop-map-marker ${index===activeMapStop?'active':''}" data-map-stop-marker="${index}" style="--x:${stop.mapX || x}%;--y:${stop.mapY || y}%"><span>${index + 1}</span><strong>${escapeHtml(stop.name)}</strong>${index ? `<small>${escapeHtml(stop.travelFromPrevious || (copy?'١٠ دقائق تقريبًا':'About 10 min'))}</small>` : `<small>${copy?'بداية اليوم':'Day start'}</small>`}</button>`; }).join('');
-  container.innerHTML = `${mapSvg}<div class="map-markers">${destinations.map((destination, index) => { const [x,y] = positions[index % positions.length]; return `<button type="button" class="map-marker ${index === activeMapDestination ? 'active' : ''}" data-map-marker="${index}" style="--x:${x}%;--y:${y}%"><span>${index + 1}</span><strong>${escapeHtml(destination.city || destination.country)}</strong><small>${escapeHtml(destination.country || (copy ? 'وجهة الرحلة' : 'Trip destination'))}</small></button>`; }).join('')}${stopMarkers}</div>`;
-  container.querySelectorAll('[data-map-marker]').forEach(marker => marker.addEventListener('click', () => focusMapDestination(Number(marker.dataset.mapMarker))));
-  container.querySelectorAll('[data-map-stop-marker]').forEach(marker => marker.addEventListener('click', () => focusMapStop(Number(marker.dataset.mapStopMarker))));
+  const selectedStop = activeMapStop === null ? null : dayStops[activeMapStop];
+  const selectedDestination = destinations[activeMapDestination] || destinations[0];
+  const query = selectedStop ? `${selectedStop.name}, Yerevan, Armenia` : `${selectedDestination.city || selectedDestination.country}, ${selectedDestination.country || ''}`;
+  const mapUrl = `https://www.google.com/maps?q=${encodeURIComponent(query)}&z=14&output=embed`;
+  container.innerHTML = `<iframe class="google-map-frame" title="${copy?'خريطة Google لموقع الرحلة':'Google map for the trip location'}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" src="${mapUrl}"></iframe><div class="google-map-status"><strong>Google Maps</strong><span>${escapeHtml(selectedStop ? selectedStop.name : (selectedDestination.city || selectedDestination.country))}</span>${selectedStop ? `<small>${escapeHtml(selectedStop.travelFromPrevious || (copy?'وقت تقديري':'Estimated time'))}</small>` : ''}</div>`;
   $('.mapbadge').textContent = copy ? `🗺️　مسار الرحلة · ${destinations.length} ${destinations.length === 1 ? 'مدينة' : 'مدن'}` : `🗺️　Trip route · ${destinations.length} ${destinations.length === 1 ? 'city' : 'cities'}`;
 }
 function translate() {
