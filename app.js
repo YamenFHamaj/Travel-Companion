@@ -1,10 +1,10 @@
 // Front end prototype data is kept in the browser. Replace this store with API calls later.
 const STORAGE_KEY = 'travel-companion.prototype.v1';
 const seedStops = [
-  { time: '09:00', name: 'معبد سينسوجي', detail: 'أساكوسا · معلم ثقافي', length: 'ساعة ونصف', icon: '⛩️' },
-  { time: '11:30', name: 'شارع ناكاميسي', detail: 'أساكوسا · تسوق ومأكولات', length: 'ساعة', icon: '🍡' },
-  { time: '13:00', name: 'غداء في أساكوسا', detail: 'مطعم محلي · ياباني', length: 'ساعة', icon: '🍜' },
-  { time: '15:00', name: 'حديقة أوينو', detail: 'تايتو · طبيعة واسترخاء', length: 'ساعتان', icon: '🌿' }
+  { time: '09:00', name: 'معبد سينسوجي', detail: 'أساكوسا · معلم ثقافي', length: 'ساعة ونصف', icon: '⛩️', mapX: 28, mapY: 36, travelFromPrevious: 'بداية اليوم' },
+  { time: '11:30', name: 'شارع ناكاميسي', detail: 'أساكوسا · تسوق ومأكولات', length: 'ساعة', icon: '🍡', mapX: 42, mapY: 46, travelFromPrevious: '٤ دقائق مشيًا' },
+  { time: '13:00', name: 'غداء في أساكوسا', detail: 'مطعم محلي · ياباني', length: 'ساعة', icon: '🍜', mapX: 53, mapY: 58, travelFromPrevious: '٨ دقائق مشيًا' },
+  { time: '15:00', name: 'حديقة أوينو', detail: 'تايتو · طبيعة واسترخاء', length: 'ساعتان', icon: '🌿', mapX: 67, mapY: 31, travelFromPrevious: '١٨ دقيقة بالتاكسي' }
 ];
 const currencies = [
   ['USD', 'US Dollar · $'], ['AED', 'UAE Dirham · د.إ'], ['SAR', 'Saudi Riyal · ر.س'],
@@ -38,7 +38,7 @@ state.trips.forEach((item, index) => {
   item.expenses ||= item.spent ? [{name:'مصروفات مخططة',amount:item.spent}] : [];
   item.interests = (item.interests || state.preferences.interests || []).map(value => legacyInterestIds[value] || value);
 });
-let selectedDay = 0, activeMapDestination = 0;
+let selectedDay = 0, activeMapDestination = 0, activeMapStop = null;
 const $ = (selector) => document.querySelector(selector);
 const save = () => tripRepository.save(state);
 const trip = () => state.trips[state.activeTrip];
@@ -77,7 +77,8 @@ function prototypeStops(current) {
 
 function renderStops() {
   const items = trip().stops[selectedDay] || [];
-  $('#route').innerHTML = items.length ? items.map((item) => `<div class="stop"><span class="time">${escapeHtml(item.time)}</span><div class="place"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.detail || '')}</small><span class="tag">${escapeHtml(item.length || t('addDetail'))}</span></div><span class="place-icon">${escapeHtml(item.icon || '📍')}</span></div>`).join('') : `<p style="color:var(--muted);font-size:13px;padding:10px 0">${t('empty')}</p>`;
+  $('#route').innerHTML = items.length ? items.map((item,index) => `<div class="stop"><span class="time">${escapeHtml(item.time)}</span><button type="button" class="place place-button ${index===activeMapStop?'selected-stop':''}" data-map-stop="${index}"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.detail || '')}</small>${index ? `<em class="travel-time">↔ ${escapeHtml(item.travelFromPrevious || (state.language==='ar'?'١٠ دقائق تقريبًا':'About 10 min'))}</em>` : `<em class="travel-time start">● ${escapeHtml(item.travelFromPrevious || (state.language==='ar'?'بداية اليوم':'Day start'))}</em>`}<span class="tag">${escapeHtml(item.length || t('addDetail'))}</span></button><span class="place-icon">${escapeHtml(item.icon || '📍')}</span></div>`).join('') : `<p style="color:var(--muted);font-size:13px;padding:10px 0">${t('empty')}</p>`;
+  document.querySelectorAll('[data-map-stop]').forEach(button => button.addEventListener('click', () => focusMapStop(Number(button.dataset.mapStop))));
   const count = items.length;
   const mapCaption = $('.mapcaption');
   if (mapCaption) mapCaption.textContent = `📍 ${count} ${t('places')}`;
@@ -87,9 +88,10 @@ function renderDays() {
   const destinationCount = Math.max(1, trip().destinations?.length || 0);
   const destinations = trip().destinations?.length ? trip().destinations : [{city:trip().country || (state.language === 'ar' ? 'الوجهة' : 'Destination')}];
   row.innerHTML = Array.from({ length: Math.min(trip().days, 14) }, (_, i) => { const destination = destinations[i % destinationCount]; const city = destination.city || destination.country; return `<button class="day ${i === selectedDay ? 'active' : ''}" data-day="${i}" data-map-destination="${i % destinationCount}"><b>${state.language === 'ar' ? `اليوم ${i + 1}` : `Day ${i + 1}`}</b><small>${12 + i} ${state.language === 'ar' ? 'مايو' : 'May'} · ${escapeHtml(city)}</small></button>`; }).join('');
-  row.querySelectorAll('.day').forEach(button => button.addEventListener('click', () => { selectedDay = Number(button.dataset.day); focusMapDestination(Number(button.dataset.mapDestination), true); renderDays(); renderStops(); }));
+  row.querySelectorAll('.day').forEach(button => button.addEventListener('click', () => { selectedDay = Number(button.dataset.day); activeMapStop = null; focusMapDestination(Number(button.dataset.mapDestination), true); renderDays(); renderStops(); }));
 }
 function focusMapDestination(index, scrollToMap = false) { activeMapDestination = index; renderRouteMap(); const map = document.querySelector('.mapcard'); map?.classList.remove('map-focused'); requestAnimationFrame(() => map?.classList.add('map-focused')); if (scrollToMap) map?.scrollIntoView({behavior:'smooth',block:'center'}); }
+function focusMapStop(index) { activeMapStop = index; renderRouteMap(); renderStops(); const map = document.querySelector('.mapcard'); map?.classList.remove('map-focused'); requestAnimationFrame(() => map?.classList.add('map-focused')); map?.scrollIntoView({behavior:'smooth',block:'center'}); }
 function renderBudget() {
   const current = trip();
   const percentage = current.budget ? Math.min(100, Math.round(current.spent / current.budget * 100)) : 0;
@@ -107,8 +109,12 @@ function renderRouteMap() {
   const destinations = Array.isArray(trip().destinations) && trip().destinations.length ? trip().destinations : [{city:trip().country || (copy?'وجهتك':'Your destination'),country:trip().country || ''}];
   const positions = [[28,34],[68,46],[42,72],[76,76],[18,62]];
   const mapSvg = `<svg class="map-canvas" viewBox="0 0 800 500" preserveAspectRatio="none" aria-hidden="true"><rect width="800" height="500" fill="#F5F8F5"/><path d="M0 385C132 324 220 402 341 341S556 211 800 275V500H0Z" fill="#D9ECEC"/><path d="M-20 84L240 160 402 78 672 154 830 78" fill="none" stroke="#FFFFFF" stroke-width="24"/><path d="M102 -10L197 133 126 288 260 512M463 -8L410 164 510 269 462 510M720 -8L650 175 755 333" fill="none" stroke="#FFFFFF" stroke-width="18"/><path d="M-20 84L240 160 402 78 672 154 830 78M102 -10L197 133 126 288 260 512M463 -8L410 164 510 269 462 510M720 -8L650 175 755 333" fill="none" stroke="#DDE7E1" stroke-width="2"/><path d="M52 270c42-54 110-46 132 7 17 42-20 88-76 84-49-3-79-47-56-91Z" fill="#DDEEDA"/><rect x="542" y="54" width="86" height="55" rx="10" fill="#E8F0E9"/><rect x="654" y="180" width="92" height="62" rx="10" fill="#E8F0E9"/><rect x="282" y="231" width="82" height="57" rx="10" fill="#E8F0E9"/><rect x="550" y="338" width="106" height="58" rx="10" fill="#E8F0E9"/><text x="574" y="87" fill="#82968B" font-size="13">CENTRAL</text><text x="683" y="216" fill="#82968B" font-size="13">OLD TOWN</text><text x="572" y="372" fill="#82968B" font-size="13">RIVERSIDE</text></svg>`;
-  container.innerHTML = `${mapSvg}<div class="map-markers">${destinations.map((destination, index) => { const [x,y] = positions[index % positions.length]; return `<button type="button" class="map-marker ${index === activeMapDestination ? 'active' : ''}" data-map-marker="${index}" style="--x:${x}%;--y:${y}%"><span>${index + 1}</span><strong>${escapeHtml(destination.city || destination.country)}</strong><small>${escapeHtml(destination.country || (copy ? 'وجهة الرحلة' : 'Trip destination'))}</small></button>`; }).join('')}</div>`;
+  const dayStops = trip().stops[selectedDay] || [];
+  const fallbackPositions = [[28,36],[42,46],[53,58],[67,31]];
+  const stopMarkers = dayStops.map((stop,index) => { const [x,y] = fallbackPositions[index % fallbackPositions.length]; return `<button type="button" class="stop-map-marker ${index===activeMapStop?'active':''}" data-map-stop-marker="${index}" style="--x:${stop.mapX || x}%;--y:${stop.mapY || y}%"><span>${index + 1}</span><strong>${escapeHtml(stop.name)}</strong>${index ? `<small>${escapeHtml(stop.travelFromPrevious || (copy?'١٠ دقائق تقريبًا':'About 10 min'))}</small>` : `<small>${copy?'بداية اليوم':'Day start'}</small>`}</button>`; }).join('');
+  container.innerHTML = `${mapSvg}<div class="map-markers">${destinations.map((destination, index) => { const [x,y] = positions[index % positions.length]; return `<button type="button" class="map-marker ${index === activeMapDestination ? 'active' : ''}" data-map-marker="${index}" style="--x:${x}%;--y:${y}%"><span>${index + 1}</span><strong>${escapeHtml(destination.city || destination.country)}</strong><small>${escapeHtml(destination.country || (copy ? 'وجهة الرحلة' : 'Trip destination'))}</small></button>`; }).join('')}${stopMarkers}</div>`;
   container.querySelectorAll('[data-map-marker]').forEach(marker => marker.addEventListener('click', () => focusMapDestination(Number(marker.dataset.mapMarker))));
+  container.querySelectorAll('[data-map-stop-marker]').forEach(marker => marker.addEventListener('click', () => focusMapStop(Number(marker.dataset.mapStopMarker))));
   $('.mapbadge').textContent = copy ? `🗺️　مسار الرحلة · ${destinations.length} ${destinations.length === 1 ? 'مدينة' : 'مدن'}` : `🗺️　Trip route · ${destinations.length} ${destinations.length === 1 ? 'city' : 'cities'}`;
 }
 function translate() {
