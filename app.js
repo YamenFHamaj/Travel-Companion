@@ -52,7 +52,8 @@ const legacyInterestIds = { 'طعام':'food', 'ثقافة':'culture', 'طبيع
 state.trips.forEach((item, index) => {
   item.currency ||= 'USD';
   item.id ||= `trip-${index + 1}`; item.destinations ||= [{id:`destination-${index + 1}`,city:item.country || '',country:item.country || '',order:1}];
-  if (item.id === 'tokyo-demo') { item.id='yerevan-demo'; item.name='رحلة أرمينيا'; item.country='أرمينيا'; item.destinations=[{id:'yerevan',city:'يريفان',country:'أرمينيا',order:1}]; item.days=5; item.budget=1200; item.spent=380; item.saved=['ساحة الجمهورية','مجمع الكاسكيد']; item.bookings=[{type:'فندق',name:'Republica Hotel Yerevan',date:'12–17 مايو',icon:'🏨'}]; item.expenses=[{name:'حجوزات مخططة',amount:380}]; }
+  const isLegacyTokyoDemo = item.id === 'tokyo-demo' || (/رحلة طوكيو|tokyo trip/i.test(item.name || '') && /اليابان|japan/i.test(item.country || ''));
+  if (isLegacyTokyoDemo) { item.id='yerevan-demo'; item.name='رحلة أرمينيا'; item.country='أرمينيا'; item.destinations=[{id:'yerevan',city:'يريفان',country:'أرمينيا',order:1}]; item.days=5; item.budget=1200; item.spent=380; item.saved=['ساحة الجمهورية','مجمع الكاسكيد']; item.bookings=[{type:'فندق',name:'Republica Hotel Yerevan',date:'12–17 مايو',icon:'🏨'}]; item.expenses=[{name:'حجوزات مخططة',amount:380}]; }
   if (item.id === 'yerevan-demo' && item.demoVersion !== 2) { item.demoVersion=2; item.stops=Object.fromEntries(Object.entries(seedItinerary).map(([day,stops])=>[day,stops.map(stop=>({...stop}))])); }
   if (typeof item.travelers === 'number') item.travelers = {adults:item.travelers,children:0,infants:0,women:0,men:0};
   item.travelers ||= {adults:1,children:0,infants:0,women:0,men:0};
@@ -135,9 +136,10 @@ function renderRouteMap() {
   const dayStops = trip().stops[selectedDay] || [];
   const selectedStop = activeMapStop === null ? null : dayStops[activeMapStop];
   const selectedDestination = destinations[activeMapDestination] || destinations[0];
-  const query = selectedStop ? `${selectedStop.name}, Armenia` : `${selectedDestination.city || selectedDestination.country}, ${selectedDestination.country || ''}`;
+  const mapCountry = selectedDestination.country || trip().country || '';
+  const query = selectedStop ? `${selectedStop.name}, ${mapCountry}` : `${selectedDestination.city || selectedDestination.country}, ${mapCountry}`;
   const previousStop = selectedStop && activeMapStop > 0 ? dayStops[activeMapStop - 1] : null;
-  const mapUrl = previousStop ? `https://www.google.com/maps?saddr=${encodeURIComponent(`${previousStop.name}, Armenia`)}&daddr=${encodeURIComponent(`${selectedStop.name}, Armenia`)}&output=embed` : `https://www.google.com/maps?q=${encodeURIComponent(query)}&z=14&output=embed`;
+  const mapUrl = previousStop ? `https://www.google.com/maps?saddr=${encodeURIComponent(`${previousStop.name}, ${mapCountry}`)}&daddr=${encodeURIComponent(`${selectedStop.name}, ${mapCountry}`)}&output=embed` : `https://www.google.com/maps?q=${encodeURIComponent(query)}&z=14&output=embed`;
   const mapLabel = previousStop ? `${previousStop.name} ← ${selectedStop.name}` : (selectedStop ? selectedStop.name : (selectedDestination.city || selectedDestination.country));
   container.innerHTML = `<iframe class="google-map-frame" title="${copy?'خريطة Google لموقع الرحلة':'Google map for the trip location'}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" src="${mapUrl}"></iframe><div class="google-map-status"><strong>Google Maps</strong><span>${escapeHtml(mapLabel)}</span>${selectedStop ? `<small>${escapeHtml(selectedStop.travelFromPrevious || (copy?'وقت تقديري':'Estimated time'))}</small>` : ''}</div>`;
   $('.mapbadge').textContent = copy ? `🗺️　مسار الرحلة · ${destinations.length} ${destinations.length === 1 ? 'مدينة' : 'مدن'}` : `🗺️　Trip route · ${destinations.length} ${destinations.length === 1 ? 'city' : 'cities'}`;
