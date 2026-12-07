@@ -1,0 +1,41 @@
+import { createMapLocation, isCoordinate } from '../shared/map-contracts.js';
+
+const locations = {
+  'يريفان': [40.1792, 44.4991], 'غارني': [40.1128, 44.7300], 'سيفان': [40.5489, 44.9542], 'ديليجان': [40.7417, 44.8639], 'غيومري': [40.7894, 43.8475],
+  'ساحة الجمهورية': [40.1772, 44.5126], 'سوق فيرنيستاج': [40.1778, 44.5187], 'مجمع الكاسكيد': [40.1914, 44.5155], 'ماتناداران': [40.1918, 44.5219],
+  'معبد غارني': [40.1123, 44.7307], 'دير غيغارد': [40.1401, 44.8187], 'بحيرة سيفان': [40.5490, 44.9542], 'دير سيفانافانك': [40.5618, 45.0065],
+  'دير هاغارتسين': [40.7967, 44.8905], 'شارع ديليجان القديم': [40.7403, 44.8635], 'ساحة فاردانانتس': [40.7874, 43.8477], 'القلعة السوداء': [40.7812, 43.8265]
+};
+
+const findCoordinates = name => {
+  const key = Object.keys(locations).find(item => name?.includes(item));
+  return key ? locations[key] : null;
+};
+
+/** Geographic Layer: owns coordinate lookup, route geometry, bounds and Google embed URLs. */
+export class DemoGeographicMapProvider {
+  getDestinationCoordinates(destination) {
+    const coordinates = findCoordinates(destination?.city || destination?.name || destination);
+    return coordinates ? createMapLocation({id: destination?.id || String(destination), name: destination?.city || destination?.name || String(destination), latitude: coordinates[0], longitude: coordinates[1]}) : null;
+  }
+
+  getRouteGeometry(from, to, transportMode = 'driving') {
+    const start = this.getDestinationCoordinates(from), end = this.getDestinationCoordinates(to);
+    return { transportMode, coordinates: start && end ? [start, end] : [], isApproximate: true };
+  }
+
+  calculateBounds(locationsToBound) {
+    const valid = locationsToBound.filter(location => isCoordinate(location?.latitude) && isCoordinate(location?.longitude));
+    if (!valid.length) return null;
+    return valid.reduce((bounds, location) => ({north:Math.max(bounds.north, location.latitude), south:Math.min(bounds.south, location.latitude), east:Math.max(bounds.east, location.longitude), west:Math.min(bounds.west, location.longitude)}), {north:-90,south:90,east:-180,west:180});
+  }
+
+  getMapData({destination, selectedStop, previousStop, country = ''}) {
+    const target = selectedStop?.name || destination?.city || destination?.country || country;
+    const route = previousStop && selectedStop ? this.getRouteGeometry(previousStop, selectedStop) : null;
+    const embedUrl = previousStop && selectedStop
+      ? `https://www.google.com/maps?saddr=${encodeURIComponent(`${previousStop.name}, ${country}`)}&daddr=${encodeURIComponent(`${selectedStop.name}, ${country}`)}&output=embed`
+      : `https://www.google.com/maps?q=${encodeURIComponent(`${target}, ${country}`)}&z=14&output=embed`;
+    return {embedUrl, target, route, destination: this.getDestinationCoordinates(destination), selectedLocation: this.getDestinationCoordinates(selectedStop)};
+  }
+}

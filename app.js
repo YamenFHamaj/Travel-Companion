@@ -1,3 +1,8 @@
+import { DemoGeographicMapProvider } from './js/geographic/demo-geographic-map-provider.js';
+import { ItineraryController } from './js/itinerary/itinerary-controller.js';
+import { AntiqueMapRenderer } from './js/visual/antique-map-renderer.js';
+import { TreasureMapExporter } from './js/visual/treasure-map-exporter.js';
+
 // Front end prototype data is kept in the browser. Replace this store with API calls later.
 const STORAGE_KEY = 'travel-companion.prototype.v1';
 const seedStops = [
@@ -77,11 +82,20 @@ state.trips.forEach((item, index) => {
   item.expenses ||= item.spent ? [{name:'مصروفات مخططة',amount:item.spent}] : [];
   item.interests = (item.interests || state.preferences.interests || []).map(value => legacyInterestIds[value] || value);
 });
+const geographicMapProvider = new DemoGeographicMapProvider();
+const itineraryController = new ItineraryController();
+const antiqueMapRenderer = new AntiqueMapRenderer();
+const treasureMapExporter = new TreasureMapExporter();
 let selectedDay = 0, activeMapDestination = 0, activeMapStop = null;
 const $ = (selector) => document.querySelector(selector);
 const save = () => tripRepository.save(state);
 const trip = () => state.trips[state.activeTrip];
 const tripData = () => trip();
+const syncMapSelection = selection => { selectedDay = selection.selectedDay; activeMapStop = selection.selectedStopIndex; activeMapDestination = selection.selectedDestinationIndex; return selection; };
+const selectItineraryDay = (dayIndex, destinationIndex) => syncMapSelection(itineraryController.selectDay(dayIndex, destinationIndex));
+const selectItineraryStop = stopIndex => syncMapSelection(itineraryController.selectDestination(stopIndex));
+const selectItineraryDestination = destinationIndex => syncMapSelection(itineraryController.selectMapDestination(destinationIndex));
+const resetItinerarySelection = () => selectItineraryDay(0, 0);
 const travelerTotal = (item = trip()) => item.travelers.adults + item.travelers.children + item.travelers.infants;
 const destinationNames = (item = trip()) => item.destinations.map(destination => destination.city || destination.country).filter(Boolean).join(' → ');
 const t = (key) => translations[state.language][key];
@@ -194,10 +208,10 @@ function renderDays() {
   const destinationCount = Math.max(1, trip().destinations?.length || 0);
   const destinations = trip().destinations?.length ? trip().destinations : [{city:trip().country || (state.language === 'ar' ? 'الوجهة' : 'Destination')}];
   row.innerHTML = Array.from({ length: Math.min(trip().days, 14) }, (_, i) => { const destination = destinations[i % destinationCount]; const city = destination.city || destination.country; return `<button class="day ${i === selectedDay ? 'active' : ''}" data-day="${i}" data-map-destination="${i % destinationCount}"><b>${state.language === 'ar' ? `اليوم ${i + 1}` : `Day ${i + 1}`}</b><small>${12 + i} ${state.language === 'ar' ? 'مايو' : 'May'} · ${escapeHtml(city)}</small></button>`; }).join('');
-  row.querySelectorAll('.day').forEach(button => button.addEventListener('click', () => { selectedDay = Number(button.dataset.day); activeMapStop = null; focusMapDestination(Number(button.dataset.mapDestination), true); renderDays(); renderStops(); }));
+  row.querySelectorAll('.day').forEach(button => button.addEventListener('click', () => { selectItineraryDay(Number(button.dataset.day), Number(button.dataset.mapDestination)); focusMapDestination(Number(button.dataset.mapDestination), true); renderDays(); renderStops(); }));
 }
-function focusMapDestination(index, scrollToMap = false) { activeMapDestination = index; renderRouteMap(); const map = document.querySelector('.mapcard'); map?.classList.remove('map-focused'); requestAnimationFrame(() => map?.classList.add('map-focused')); if (scrollToMap) map?.scrollIntoView({behavior:'smooth',block:'center'}); }
-function focusMapStop(index) { activeMapStop = index; renderRouteMap(); renderStops(); const map = document.querySelector('.mapcard'); map?.classList.remove('map-focused'); requestAnimationFrame(() => map?.classList.add('map-focused')); map?.scrollIntoView({behavior:'smooth',block:'center'}); }
+function focusMapDestination(index, scrollToMap = false) { selectItineraryDestination(index); renderRouteMap(); const map = document.querySelector('.mapcard'); map?.classList.remove('map-focused'); requestAnimationFrame(() => map?.classList.add('map-focused')); if (scrollToMap) map?.scrollIntoView({behavior:'smooth',block:'center'}); }
+function focusMapStop(index) { selectItineraryStop(index); renderRouteMap(); renderStops(); const map = document.querySelector('.mapcard'); map?.classList.remove('map-focused'); requestAnimationFrame(() => map?.classList.add('map-focused')); map?.scrollIntoView({behavior:'smooth',block:'center'}); }
 function renderBudget() {
   const current = trip();
   const percentage = current.budget ? Math.min(100, Math.round(current.spent / current.budget * 100)) : 0;
@@ -217,16 +231,12 @@ function renderRouteMap() {
   const selectedStop = activeMapStop === null ? null : dayStops[activeMapStop];
   const selectedDestination = destinations[activeMapDestination] || destinations[0];
   const mapCountry = selectedDestination.country || trip().country || '';
-  const query = selectedStop ? `${selectedStop.name}, ${mapCountry}` : `${selectedDestination.city || selectedDestination.country}, ${mapCountry}`;
   const previousStop = selectedStop && activeMapStop > 0 ? dayStops[activeMapStop - 1] : null;
-  const mapUrl = previousStop ? `https://www.google.com/maps?saddr=${encodeURIComponent(`${previousStop.name}, ${mapCountry}`)}&daddr=${encodeURIComponent(`${selectedStop.name}, ${mapCountry}`)}&output=embed` : `https://www.google.com/maps?q=${encodeURIComponent(query)}&z=14&output=embed`;
-  const mapLabel = previousStop ? `${previousStop.name} ← ${selectedStop.name}` : (selectedStop ? selectedStop.name : (selectedDestination.city || selectedDestination.country));
-  const trail = dayStops.length ? `<div class="treasure-trail" aria-label="${copy?'مسار محطات اليوم':'Today\'s stop trail'}"><span class="treasure-trail-title">${copy?'خريطة المغامرة':'Adventure trail'}</span><div class="treasure-stops">${dayStops.map((stop, index) => `<button type="button" class="treasure-stop ${index===activeMapStop?'active':''} ${stop.stay?'stay':''}" data-treasure-stop="${index}" title="${escapeHtml(stop.name)}"><span>${stop.stay?'🏨':index + 1}</span><b>${escapeHtml(stop.name)}</b></button>`).join('<i class="treasure-dash" aria-hidden="true"></i>')}</div></div>` : '';
-  container.innerHTML = `<iframe class="google-map-frame" title="${copy?'خريطة Google لموقع الرحلة':'Google map for the trip location'}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" src="${mapUrl}"></iframe><div class="google-map-status"><strong>Google Maps</strong><span>${escapeHtml(mapLabel)}</span>${selectedStop ? `<small>${escapeHtml(selectedStop.travelFromPrevious || (copy?'وقت تقديري':'Estimated time'))}</small>` : ''}</div>${trail}`;
-  container.querySelectorAll('[data-treasure-stop]').forEach(button => button.addEventListener('click', () => focusMapStop(Number(button.dataset.treasureStop))));
+  const mapData = geographicMapProvider.getMapData({destination:selectedDestination, selectedStop, previousStop, country:mapCountry});
+  antiqueMapRenderer.render({container, mapData, stops:dayStops, selectedStopIndex:activeMapStop, language:state.language, onStopSelect:focusMapStop});
   $('.mapbadge').textContent = copy ? `🗺️　مسار الرحلة · ${destinations.length} ${destinations.length === 1 ? 'مدينة' : 'مدن'}` : `🗺️　Trip route · ${destinations.length} ${destinations.length === 1 ? 'city' : 'cities'}`;
 }
-function exportTreasureMap() {
+function exportTreasureMapLegacy() {
   const copy = state.language === 'ar';
   const days = Array.from({length: trip().days}, (_, day) => ({day, stops: trip().stops[day] || []})).filter(item => item.stops.length);
   if (!days.length) { showToast(copy ? 'أضف محطة واحدة على الأقل لتصدير الخريطة.' : 'Add at least one stop to export a map.'); return; }
@@ -253,8 +263,13 @@ function exportTreasureMap() {
   link.href = url; link.download = 'treasure-map-full-itinerary.svg'; document.body.append(link); link.click(); link.remove(); URL.revokeObjectURL(url);
   showToast(copy ? 'تم تنزيل خريطة الرحلة الكاملة.' : 'Full itinerary map downloaded.');
 }
+function exportTreasureMap() {
+  const exported = treasureMapExporter.export({trip:trip(), language:state.language});
+  if (exported) showToast(state.language === 'ar' ? 'تم تنزيل خريطة الرحلة الكاملة.' : 'Full itinerary map downloaded.');
+}
 function translate() {
   const en = state.language === 'en';
+  itineraryController.loadItinerary(trip());
   document.documentElement.lang = state.language;
   document.documentElement.dir = en ? 'ltr' : 'rtl';
   $('#langBtn').textContent = t('lang');
@@ -278,6 +293,7 @@ function translate() {
   if (activeView !== 'home') showView(activeView);
 }
 function renderTrip() {
+  itineraryController.loadItinerary(trip());
   $('#tripTitle').textContent = trip().name;
   $('#tripMeta').textContent = `${destinationNames()} · ${trip().days} ${state.language === 'ar' ? 'أيام' : 'days'} · ${travelerTotal()} ${state.language === 'ar' ? 'مسافرين' : 'travelers'}`;
   renderRouteMap(); renderDays(); renderStops(); renderBudget();
@@ -379,7 +395,7 @@ function wireFeatureActions() {
   document.querySelectorAll('[data-adjust-budget]').forEach(button => button.addEventListener('click', () => { const reserve=Math.round(trip().budget*.15); showToast(state.language==='ar'?`احجز ${formatMoney(reserve)} كاحتياطي.`:`Keep ${formatMoney(reserve)} as a buffer.`); }));
   document.querySelectorAll('[data-bookings-view]').forEach(button => button.addEventListener('click', () => showView('bookings')));
   document.querySelectorAll('[data-interest]').forEach(button => button.addEventListener('click', () => { const value = button.dataset.interest; const selected = tripData().interests; const index = selected.indexOf(value); index === -1 ? selected.push(value) : selected.splice(index, 1); save(); showView('planner'); }));
-  document.querySelectorAll('[data-generate-plan]').forEach(button => button.addEventListener('click', () => { const current = trip(); current.stops[0] = prototypeStops(current); save(); selectedDay = 0; renderStops(); showToast(state.language === 'ar' ? 'تم إنشاء خطة مبدئية مرتبطة بوجهتك واهتماماتك.' : 'Starter plan created from your destination and interests.'); showView('home'); }));
+  document.querySelectorAll('[data-generate-plan]').forEach(button => button.addEventListener('click', () => { const current = trip(); current.stops[0] = prototypeStops(current); resetItinerarySelection(); save(); renderStops(); showToast(state.language === 'ar' ? 'تم إنشاء خطة مبدئية مرتبطة بوجهتك واهتماماتك.' : 'Starter plan created from your destination and interests.'); showView('home'); }));
   $('#addBooking')?.addEventListener('click', () => { const name = $('#bookingName').value.trim(); if (!name) return; tripData().bookings.push({type:state.language==='ar'?'حجز':'Booking',name,date:state.language==='ar'?'قيد التأكيد':'To confirm',icon:'✦'}); save(); showView('bookings'); });
   $('#addDocument')?.addEventListener('click', () => { const name = $('#documentName').value.trim(); if (!name) return; tripData().documents.push({name,type:name.includes('.') ? name.split('.').pop().toUpperCase() : 'DOC'}); save(); showView('bookings'); });
   document.querySelectorAll('[data-remove-booking]').forEach(button => button.addEventListener('click', () => { const index=Number(button.dataset.removeBooking); confirmAction({title:state.language==='ar'?'حذف الحجز؟':'Remove booking?',description:state.language==='ar'?'يمكنك إضافته مجددًا لاحقًا.':'You can add it again later.',onConfirm:()=>{tripData().bookings.splice(index,1);save();showView('bookings');}}); }));
@@ -387,7 +403,7 @@ function wireFeatureActions() {
   document.querySelectorAll('[data-language-toggle]').forEach(button => button.addEventListener('click', () => { state.language = state.language === 'ar' ? 'en' : 'ar'; save(); translate(); }));
   document.querySelectorAll('[data-theme-toggle]').forEach(button => button.addEventListener('click', () => { state.preferences.theme = state.preferences.theme === 'dark' ? 'system' : 'dark'; document.documentElement.dataset.theme = state.preferences.theme; save(); showView('settings'); }));
   document.querySelectorAll('[data-reset-prototype]').forEach(button => button.addEventListener('click', () => { confirmAction({title:state.language==='ar'?'إعادة ضبط البيانات؟':'Reset prototype data?',description:state.language==='ar'?'سيتم حذف البيانات المخزنة على هذا الجهاز فقط.':'This clears data stored on this device only.',onConfirm:()=>{localStorage.removeItem(STORAGE_KEY);location.reload();}}); }));
-  document.querySelectorAll('[data-open-trip]').forEach(button => button.addEventListener('click', () => { state.activeTrip = Number(button.dataset.openTrip); selectedDay = 0; save(); translate(); showView('home'); }));
+  document.querySelectorAll('[data-open-trip]').forEach(button => button.addEventListener('click', () => { state.activeTrip = Number(button.dataset.openTrip); resetItinerarySelection(); save(); translate(); showView('home'); }));
   document.querySelectorAll('[data-create-view]').forEach(button => button.addEventListener('click', () => showView('create')));
   document.querySelectorAll('[data-cancel-create]').forEach(button => button.addEventListener('click', () => showView('trips')));
   $('#createTripForm')?.addEventListener('submit', event => {
@@ -414,7 +430,7 @@ function wireFeatureActions() {
     error.textContent = ''; error.classList.remove('show');
     const primaryDestination = destinations[0];
     state.trips.push({ id:`trip-${Date.now()}`, name, country:primaryDestination.country, destinations, currency, days: Math.min(30, days), travelers:{adults,children,infants,women,men}, budget, spent: 0, stops: {}, saved: [], checklist: [], checkedItems: [], notes: '', chat: [], bookings: [], documents: [], expenses: [], interests: [] });
-    state.activeTrip = state.trips.length - 1; selectedDay = 0; save(); translate(); showView('home'); showToast(state.language === 'ar' ? 'تم إنشاء رحلتك. أضف أماكنك أو استكشف اقتراحاتنا.' : 'Trip created. Add your places or explore suggestions.');
+    state.activeTrip = state.trips.length - 1; resetItinerarySelection(); save(); translate(); showView('home'); showToast(state.language === 'ar' ? 'تم إنشاء رحلتك. أضف أماكنك أو استكشف اقتراحاتنا.' : 'Trip created. Add your places or explore suggestions.');
   });
   document.querySelectorAll('[data-save-place]').forEach(button => button.addEventListener('click', () => { const name=button.dataset.savePlace; if(!tripData().saved.includes(name)) { tripData().saved.push(name); showToast(state.language==='ar'?'تم حفظ المكان.':'Place saved.'); } save(); showView(activeView); }));
   document.querySelectorAll('[data-remove-saved]').forEach(button => button.addEventListener('click', () => { const index=Number(button.dataset.removeSaved); confirmAction({title:state.language==='ar'?'إزالة المكان؟':'Remove place?',description:state.language==='ar'?'يمكنك حفظه مجددًا من الاستكشاف.':'You can save it again from Explore.',onConfirm:()=>{tripData().saved.splice(index,1);save();showView(activeView);showToast(state.language==='ar'?'تمت إزالة المكان.':'Place removed.');}}); }));
@@ -442,7 +458,7 @@ $('.railbottom').addEventListener('click', () => showView('settings'));
 $('#profileButton').addEventListener('click', () => showView('profile'));
 $('#suggestionsButton').addEventListener('click', () => showView('suggestions'));
 $('#langBtn').addEventListener('click', () => { state.language = state.language === 'ar' ? 'en' : 'ar'; save(); translate(); });
-document.querySelectorAll('.day').forEach(button => button.addEventListener('click', () => { selectedDay = Number(button.dataset.day); document.querySelector('.day.active')?.classList.remove('active'); button.classList.add('active'); renderStops(); }));
+document.querySelectorAll('.day').forEach(button => button.addEventListener('click', () => { selectItineraryDay(Number(button.dataset.day), Number(button.dataset.mapDestination || 0)); document.querySelector('.day.active')?.classList.remove('active'); button.classList.add('active'); renderStops(); }));
 // Keep trip content and budget dynamic when switching between Arabic and English.
 $('.tripname h2').id = 'tripTitle'; $('.tripname small').id = 'tripMeta';
 const desktopViews=['home','trips','explore','saved','budget','organizer'];
