@@ -136,12 +136,34 @@ function stopGuide(stop) {
   return `محطة قابلة للتخصيص في رحلتك. أضف ما ترغب في فعله هنا، واحتفظ بوقتٍ مرن للتنقل والاستكشاف.`;
 }
 function showStopGuide(index) { const item = trip().stops[selectedDay]?.[index]; if (!item) return; const copy = state.language === 'ar'; openModal({title:copy?`${item.name} — لماذا أزورها؟`:`${item.name} — Why visit?`,description:stopGuide(item),fields:[],submitLabel:copy?'فهمت':'Got it',onSubmit:()=>{}}); }
+function stopFoodGuide(stop) {
+  if (stop.foodGuide) return stop.foodGuide;
+  const guides = {
+    'ساحة الجمهورية':'حول الساحة وشارع أميريان ستجد مطاعم أرمنية ومقاهي. جرّب طبق الخوروفاتس أو الدولما أو الجاتا، واختر جلسة قريبة من النافورة إذا أردت إطلالة.',
+    'سوق فيرنيستاج':'خيار مناسب لوجبة خفيفة أو قهوة بعد التسوق. ابحث عن مقهى محلي قريب، وجرّب خبز اللافاش مع الجبن أو حلوى الجاتا.',
+    'مجمع الكاسكيد':'يوجد حول الكاسكيد مقاهٍ وجلسات هادئة. مناسب للقهوة والحلوى أو غداء خفيف قبل متابعة المشي.',
+    'ماتناداران':'يفضّل الأكل قبل الزيارة أو بعدها في منطقة بَغراميان والكاسكيد؛ اختر مطعمًا هادئًا لأن محيط المتحف ثقافي أكثر من كونه منطقة طعام.',
+    'معبد غارني':'بعد الزيارة اختر مطعمًا ريفيًا في غارني. الأطباق المحلية المشوية والخبز التقليدي مناسبة قبل الانتقال إلى غيغارد.',
+    'دير غيغارد':'خيارات الطعام قرب الدير محدودة؛ خطّط لوجبة في غارني أو خذ ماء ووجبة خفيفة معك قبل الزيارة.',
+    'بحيرة سيفان':'جرّب السمك من بحيرة سيفان في مطعم بإطلالة على الماء، أو اختر طبقًا أرمنيًا بسيطًا إذا كنت لا تفضل المأكولات البحرية.',
+    'دير سيفانافانك':'أفضل خيار هو تناول الغداء في سيفان بعد النزول من الدير، مع اختيار مطعم قريب من البحيرة لإطلالة مريحة.',
+    'دير هاغارتسين':'تناول وجبة قبل الدخول إلى الغابة أو بعدها في ديليجان. ابحث عن مأكولات أرمنية منزلية وشوربة دافئة في الأجواء الباردة.',
+    'شارع ديليجان القديم':'مناسب للقهوة والحلوى أو عشاء هادئ في مقهى محلي. جرّب المربى المحلي، القهوة، أو طبقًا أرمنيًا بسيطًا.',
+    'ساحة فاردانانتس':'في وسط غيومري ستجد مطاعم ومقاهي محلية. جرّب أطباقًا أرمنية تقليدية أو وجبة خفيفة قبل متابعة الجولة.',
+    'القلعة السوداء':'لا تعتمد على الطعام داخل موقع القلعة؛ تناول وجبتك في مركز غيومري قبل الزيارة أو بعدها، ثم استمتع بالقلعة عند الغروب.',
+  };
+  const key = Object.keys(guides).find(name => stop.name.includes(name));
+  const dietary = state.profile.dietaryPreferences?.length ? ` تفضيلاتك المحفوظة: ${state.profile.dietaryPreferences.join('، ')}؛ راجع المكونات مع المطعم قبل الطلب.` : '';
+  return (key ? guides[key] : stop.stay ? 'اسأل الاستقبال عن مطاعم قريبة أو خدمة الغرف، واختر وجبة خفيفة إذا كان لديك انطلاق مبكر غدًا.' : 'ابحث عن خيار قريب من هذه المحطة، وراجع ساعات العمل والمكونات قبل الذهاب.') + dietary;
+}
+function showStopFoodGuide(index) { const item = trip().stops[selectedDay]?.[index]; if (!item) return; const copy = state.language === 'ar'; openModal({title:copy?`🍽️ أين آكل قرب ${item.name}؟`:`🍽️ Where to eat near ${item.name}?`,description:stopFoodGuide(item),fields:[],submitLabel:copy?'فهمت':'Got it',onSubmit:()=>{}}); }
 
 function renderStops() {
   const items = trip().stops[selectedDay] || [];
-  $('#route').innerHTML = items.length ? items.map((item,index) => `<div class="stop"><span class="time">${escapeHtml(item.time)}</span><button type="button" class="place place-button ${index===activeMapStop?'selected-stop':''}" data-map-stop="${index}">${item.photo ? `<img class="place-photo" src="${escapeHtml(item.photo)}" alt="${escapeHtml(item.name)}">` : ''}<strong>${escapeHtml(item.name)}${item.stay ? ` <b class="stay-badge">${state.language==='ar'?'إقامة':'Stay'}</b>` : ''}</strong><small>${escapeHtml(item.detail || '')}</small>${index ? `<em class="travel-time">↔ ${escapeHtml(item.travelFromPrevious || (state.language==='ar'?'١٠ دقائق تقريبًا':'About 10 min'))}</em>` : `<em class="travel-time start">● ${escapeHtml(item.travelFromPrevious || (state.language==='ar'?'بداية اليوم':'Day start'))}</em>`}<span class="tag">${escapeHtml(item.length || t('addDetail'))}</span></button><span class="place-icon">${escapeHtml(item.icon || '📍')}</span><button type="button" class="stop-details" data-stop-details="${index}">ⓘ ${state.language==='ar'?'لماذا أزورها؟':'Why visit?'}</button></div>`).join('') : `<p style="color:var(--muted);font-size:13px;padding:10px 0">${t('empty')}</p>`;
+  $('#route').innerHTML = items.length ? items.map((item,index) => `<div class="stop"><span class="time">${escapeHtml(item.time)}</span><button type="button" class="place place-button ${index===activeMapStop?'selected-stop':''}" data-map-stop="${index}">${item.photo ? `<img class="place-photo" src="${escapeHtml(item.photo)}" alt="${escapeHtml(item.name)}">` : ''}<strong>${escapeHtml(item.name)}${item.stay ? ` <b class="stay-badge">${state.language==='ar'?'إقامة':'Stay'}</b>` : ''}</strong><small>${escapeHtml(item.detail || '')}</small>${index ? `<em class="travel-time">↔ ${escapeHtml(item.travelFromPrevious || (state.language==='ar'?'١٠ دقائق تقريبًا':'About 10 min'))}</em>` : `<em class="travel-time start">● ${escapeHtml(item.travelFromPrevious || (state.language==='ar'?'بداية اليوم':'Day start'))}</em>`}<span class="tag">${escapeHtml(item.length || t('addDetail'))}</span></button><span class="place-icon">${escapeHtml(item.icon || '📍')}</span><button type="button" class="stop-details" data-stop-details="${index}">ⓘ ${state.language==='ar'?'لماذا أزورها؟':'Why visit?'}</button><button type="button" class="stop-details food-details" data-stop-food="${index}">🍽️ ${state.language==='ar'?'أين آكل؟':'Where to eat?'}</button></div>`).join('') : `<p style="color:var(--muted);font-size:13px;padding:10px 0">${t('empty')}</p>`;
   document.querySelectorAll('[data-map-stop]').forEach(button => button.addEventListener('click', () => focusMapStop(Number(button.dataset.mapStop))));
   document.querySelectorAll('[data-stop-details]').forEach(button => button.addEventListener('click', () => showStopGuide(Number(button.dataset.stopDetails))));
+  document.querySelectorAll('[data-stop-food]').forEach(button => button.addEventListener('click', () => showStopFoodGuide(Number(button.dataset.stopFood))));
   const count = items.length;
   const mapCaption = $('.mapcaption');
   if (mapCaption) mapCaption.textContent = `📍 ${count} ${t('places')}`;
