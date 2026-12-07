@@ -30,12 +30,18 @@ export class DemoGeographicMapProvider {
     return valid.reduce((bounds, location) => ({north:Math.max(bounds.north, location.latitude), south:Math.min(bounds.south, location.latitude), east:Math.max(bounds.east, location.longitude), west:Math.min(bounds.west, location.longitude)}), {north:-90,south:90,east:-180,west:180});
   }
 
-  getMapData({destination, selectedStop, previousStop, country = ''}) {
+  getMapData({destination, stops = [], selectedStop, previousStop, country = ''}) {
     const target = selectedStop?.name || destination?.city || destination?.country || country;
     const route = previousStop && selectedStop ? this.getRouteGeometry(previousStop, selectedStop) : null;
+    const stopLocations = stops.map((stop, index) => {
+      const location = this.getDestinationCoordinates({...stop, id:`stop-${index}`});
+      return location ? {...location, stopIndex:index, stop} : null;
+    }).filter(Boolean);
+    const destinationLocation = this.getDestinationCoordinates(destination);
+    const allLocations = [...(destinationLocation ? [destinationLocation] : []), ...stopLocations];
     const embedUrl = previousStop && selectedStop
       ? `https://www.google.com/maps?saddr=${encodeURIComponent(`${previousStop.name}, ${country}`)}&daddr=${encodeURIComponent(`${selectedStop.name}, ${country}`)}&output=embed`
       : `https://www.google.com/maps?q=${encodeURIComponent(`${target}, ${country}`)}&z=14&output=embed`;
-    return {embedUrl, target, route, destination: this.getDestinationCoordinates(destination), selectedLocation: this.getDestinationCoordinates(selectedStop)};
+    return {embedUrl, target, route, destination:destinationLocation, selectedLocation:this.getDestinationCoordinates(selectedStop), stopLocations, routeGeometry:{coordinates:stopLocations}, bounds:this.calculateBounds(allLocations)};
   }
 }

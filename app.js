@@ -232,7 +232,7 @@ function renderRouteMap() {
   const selectedDestination = destinations[activeMapDestination] || destinations[0];
   const mapCountry = selectedDestination.country || trip().country || '';
   const previousStop = selectedStop && activeMapStop > 0 ? dayStops[activeMapStop - 1] : null;
-  const mapData = geographicMapProvider.getMapData({destination:selectedDestination, selectedStop, previousStop, country:mapCountry});
+  const mapData = geographicMapProvider.getMapData({destination:selectedDestination, stops:dayStops, selectedStop, previousStop, country:mapCountry});
   antiqueMapRenderer.render({container, mapData, stops:dayStops, selectedStopIndex:activeMapStop, language:state.language, onStopSelect:focusMapStop});
   $('.mapbadge').textContent = copy ? `🗺️　مسار الرحلة · ${destinations.length} ${destinations.length === 1 ? 'مدينة' : 'مدن'}` : `🗺️　Trip route · ${destinations.length} ${destinations.length === 1 ? 'city' : 'cities'}`;
 }

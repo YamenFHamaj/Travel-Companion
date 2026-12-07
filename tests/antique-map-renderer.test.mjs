@@ -5,7 +5,8 @@ import { AntiqueMapRenderer } from '../js/visual/antique-map-renderer.js';
 test('antique renderer consumes map data without calculating geography', () => {
   const renderer = new AntiqueMapRenderer();
   const container = {innerHTML:'', querySelectorAll:() => []};
-  renderer.render({container, mapData:{embedUrl:'https://example.test/map',target:'يريفان'}, stops:[{name:'ساحة الجمهورية',travelFromPrevious:'بداية اليوم'}], selectedStopIndex:null, language:'ar', onStopSelect:() => {}});
+  const stop = {name:'ساحة الجمهورية',travelFromPrevious:'بداية اليوم'};
+  renderer.render({container, mapData:{embedUrl:'https://example.test/map',target:'يريفان',stopLocations:[{latitude:40.1772,longitude:44.5126,stopIndex:0,stop}],bounds:{north:40.2,south:40.1,east:44.6,west:44.4}}, stops:[stop], selectedStopIndex:null, language:'ar', onStopSelect:() => {}});
   assert.match(container.innerHTML, /google-map-frame/);
-  assert.match(container.innerHTML, /خريطة المغامرة/);
+  assert.match(container.innerHTML, /antique-cartography/);
 });
