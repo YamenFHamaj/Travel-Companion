@@ -4,31 +4,45 @@ const seedStops = [
   { time: '09:00', name: 'ساحة الجمهورية', detail: 'يريفان · قلب المدينة', length: 'ساعة ونصف', icon: '⛲', travelFromPrevious: 'بداية اليوم' },
   { time: '11:00', name: 'سوق فيرنيستاج', detail: 'يريفان · حرف ومقتنيات محلية', length: 'ساعة', icon: '🧿', travelFromPrevious: '٨ دقائق مشيًا' },
   { time: '13:00', name: 'مجمع الكاسكيد', detail: 'يريفان · فن وإطلالة المدينة', length: 'ساعتان', icon: '🪜', travelFromPrevious: '١٢ دقيقة بالتاكسي' },
-  { time: '16:00', name: 'ماتناداران', detail: 'يريفان · مخطوطات وتاريخ', length: 'ساعة ونصف', icon: '📜', travelFromPrevious: '٧ دقائق مشيًا' }
+  { time: '16:00', name: 'ماتناداران', detail: 'يريفان · مخطوطات وتاريخ', length: 'ساعة ونصف', icon: '📜', travelFromPrevious: '٧ دقائق مشيًا' },
+  { time: '18:30', name: 'العودة إلى Republica Hotel Yerevan', detail: 'يريفان · مكان الإقامة', length: 'راحة', icon: '🏨', travelFromPrevious: '١٠ دقائق بالتاكسي', stay: true }
 ];
 const seedItinerary = {
   0: seedStops.map(stop => ({...stop})),
   1: [
     {time:'09:00',name:'معبد غارني',detail:'كوتايك · معبد تاريخي',length:'ساعة ونصف',icon:'🏛️',travelFromPrevious:'٤٥ دقيقة بالسيارة',photo:'https://upload.wikimedia.org/wikipedia/commons/1/16/009_Armenia_Garni_%281540603685%29.jpg'},
     {time:'11:30',name:'دير غيغارد',detail:'كوتايك · دير محفور بالصخر',length:'ساعة ونصف',icon:'⛪',travelFromPrevious:'٢٠ دقيقة بالسيارة'},
-    {time:'14:30',name:'عودة إلى Republica Hotel Yerevan',detail:'يريفان · مكان الإقامة',length:'راحة',icon:'🏨',travelFromPrevious:'٥٠ دقيقة بالسيارة',stay:true}
+    {time:'17:30',name:'العودة إلى Republica Hotel Yerevan',detail:'يريفان · مكان الإقامة',length:'راحة',icon:'🏨',travelFromPrevious:'٥٠ دقيقة بالسيارة',stay:true}
   ],
   2: [
     {time:'09:00',name:'بحيرة سيفان',detail:'غيغاركونيك · طبيعة وإطلالة',length:'ساعتان',icon:'🌊',travelFromPrevious:'ساعة و١٠ دقائق بالسيارة'},
     {time:'12:00',name:'دير سيفانافانك',detail:'سيفان · معلم ديني',length:'ساعة',icon:'⛪',travelFromPrevious:'٨ دقائق بالسيارة'},
-    {time:'16:00',name:'Best Western Bohemian Resort',detail:'سيفان · مكان الإقامة',length:'راحة',icon:'🏨',travelFromPrevious:'١٥ دقيقة بالسيارة',stay:true}
+    {time:'17:30',name:'العودة إلى Best Western Bohemian Resort',detail:'سيفان · مكان الإقامة',length:'راحة',icon:'🏨',travelFromPrevious:'١٥ دقيقة بالسيارة',stay:true}
   ],
   3: [
     {time:'09:00',name:'دير هاغارتسين',detail:'ديليجان · دير وسط الغابة',length:'ساعتان',icon:'⛪',travelFromPrevious:'ساعة و٤٠ دقيقة بالسيارة',photo:'https://img1.advisor.travel/555x465px-Haghartsin_Monastery_41.jpg'},
     {time:'12:30',name:'شارع ديليجان القديم',detail:'ديليجان · حرف ومقاهٍ',length:'ساعة ونصف',icon:'☕',travelFromPrevious:'٢٥ دقيقة بالسيارة'},
-    {time:'17:00',name:'Tufenkian Old Dilijan Complex',detail:'ديليجان · مكان الإقامة',length:'راحة',icon:'🏨',travelFromPrevious:'٥ دقائق بالسيارة',stay:true}
+    {time:'17:00',name:'العودة إلى Tufenkian Old Dilijan Complex',detail:'ديليجان · مكان الإقامة',length:'راحة',icon:'🏨',travelFromPrevious:'٥ دقائق بالسيارة',stay:true}
   ],
   4: [
     {time:'09:00',name:'ساحة فاردانانتس',detail:'غيومري · مركز المدينة',length:'ساعة ونصف',icon:'🏛️',travelFromPrevious:'ساعتان بالسيارة'},
     {time:'12:00',name:'القلعة السوداء',detail:'غيومري · تاريخ وإطلالة',length:'ساعة',icon:'🏰',travelFromPrevious:'١٠ دقائق بالتاكسي'},
-    {time:'16:00',name:'عودة إلى يريفان',detail:'نهاية الرحلة · انتقال',length:'مرن',icon:'🚗',travelFromPrevious:'ساعتان بالسيارة'}
+    {time:'17:30',name:'العودة إلى Grand Hotel Gyumri',detail:'غيومري · مكان الإقامة',length:'راحة',icon:'🏨',travelFromPrevious:'١٢ دقيقة بالتاكسي',stay:true}
   ]
 };
+const seedDestinations = [
+  {id:'yerevan',city:'يريفان',country:'أرمينيا',order:1},
+  {id:'garni',city:'غارني',country:'أرمينيا',order:2},
+  {id:'sevan',city:'سيفان',country:'أرمينيا',order:3},
+  {id:'dilijan',city:'ديليجان',country:'أرمينيا',order:4},
+  {id:'gyumri',city:'غيومري',country:'أرمينيا',order:5}
+];
+const seedBookings = [
+  {type:'فندق',name:'Republica Hotel Yerevan',date:'١٢–١٣ مايو',icon:'🏨'},
+  {type:'فندق',name:'Best Western Bohemian Resort',date:'١٤ مايو',icon:'🏨'},
+  {type:'فندق',name:'Tufenkian Old Dilijan Complex',date:'١٥ مايو',icon:'🏨'},
+  {type:'فندق',name:'Grand Hotel Gyumri',date:'١٦ مايو',icon:'🏨'}
+];
 const currencies = [
   ['USD', 'US Dollar · $'], ['AED', 'UAE Dirham · د.إ'], ['SAR', 'Saudi Riyal · ر.س'],
   ['EUR', 'Euro · €'], ['GBP', 'British Pound · £'], ['JPY', 'Japanese Yen · ¥'], ['TRY', 'Turkish Lira · ₺']
@@ -45,7 +59,7 @@ const tripRepository = {
 };
 let state = tripRepository.load();
 if (!state || !Array.isArray(state.trips) || !state.trips.length) {
-  state = { language: 'ar', activeTrip: 0, profile: {name:'يامن', nationality:''}, preferences: {theme:'system'}, trips: [{ id:'yerevan-demo', demoVersion:2, name: 'رحلة أرمينيا', country: 'أرمينيا', destinations:[{id:'yerevan',city:'يريفان',country:'أرمينيا',order:1}], currency: 'USD', days: 5, travelers: {adults:2,children:0,infants:0,women:1,men:1}, budget: 1200, spent: 380, stops: seedItinerary, saved: ['ساحة الجمهورية', 'مجمع الكاسكيد'], checklist: ['جواز السفر', 'تأكيد السكن'], checkedItems: [], notes: '', chat: [], bookings: [{type:'فندق',name:'Republica Hotel Yerevan',date:'12–17 مايو',icon:'🏨'}], documents: [{name:'تأكيد السكن.pdf',type:'PDF'}], expenses: [{name:'حجوزات مخططة',amount:380}], interests:['food','culture'] }] };
+  state = { language: 'ar', activeTrip: 0, profile: {name:'يامن', nationality:''}, preferences: {theme:'system'}, trips: [{ id:'yerevan-demo', demoVersion:3, name: 'رحلة أرمينيا', country: 'أرمينيا', destinations:seedDestinations.map(destination => ({...destination})), currency: 'USD', days: 5, travelers: {adults:2,children:0,infants:0,women:1,men:1}, budget: 1200, spent: 380, stops: seedItinerary, saved: ['ساحة الجمهورية', 'مجمع الكاسكيد'], checklist: ['جواز السفر', 'تأكيد السكن'], checkedItems: [], notes: '', chat: [], bookings: seedBookings.map(booking => ({...booking})), documents: [{name:'تأكيد السكن.pdf',type:'PDF'}], expenses: [{name:'حجوزات مخططة',amount:380}], interests:['food','culture'] }] };
 }
 state.profile ||= {name:'يامن', nationality:'', weatherPreferences:[], dietaryPreferences:[], transportPreferences:[], tripTypes:[], emergencyPhone:'', emergencyEmail:'', emergencyMessage:''}; state.profile.weatherPreferences ||= state.profile.weatherPreference ? [state.profile.weatherPreference] : []; state.profile.dietaryPreferences ||= []; state.profile.transportPreferences ||= []; state.profile.tripTypes ||= []; state.profile.emergencyPhone ||= ''; state.profile.emergencyEmail ||= ''; state.profile.emergencyMessage ||= ''; delete state.profile.weatherPreference; state.preferences ||= {theme:'system'};
 const legacyInterestIds = { 'طعام':'food', 'ثقافة':'culture', 'طبيعة':'nature', 'تسوق':'shopping', 'ليل':'nightlife', 'عائلات':'family', 'Food':'food', 'Culture':'culture', 'Nature':'nature', 'Shopping':'shopping', 'Nightlife':'nightlife', 'Family':'family' };
@@ -53,8 +67,8 @@ state.trips.forEach((item, index) => {
   item.currency ||= 'USD';
   item.id ||= `trip-${index + 1}`; item.destinations ||= [{id:`destination-${index + 1}`,city:item.country || '',country:item.country || '',order:1}];
   const isLegacyTokyoDemo = item.id === 'tokyo-demo' || (/رحلة طوكيو|tokyo trip/i.test(item.name || '') && /اليابان|japan/i.test(item.country || ''));
-  if (isLegacyTokyoDemo) { item.id='yerevan-demo'; item.name='رحلة أرمينيا'; item.country='أرمينيا'; item.destinations=[{id:'yerevan',city:'يريفان',country:'أرمينيا',order:1}]; item.days=5; item.budget=1200; item.spent=380; item.saved=['ساحة الجمهورية','مجمع الكاسكيد']; item.bookings=[{type:'فندق',name:'Republica Hotel Yerevan',date:'12–17 مايو',icon:'🏨'}]; item.expenses=[{name:'حجوزات مخططة',amount:380}]; }
-  if (item.id === 'yerevan-demo' && item.demoVersion !== 2) { item.demoVersion=2; item.stops=Object.fromEntries(Object.entries(seedItinerary).map(([day,stops])=>[day,stops.map(stop=>({...stop}))])); }
+  if (isLegacyTokyoDemo) { item.id='yerevan-demo'; item.name='رحلة أرمينيا'; item.country='أرمينيا'; item.days=5; item.budget=1200; item.spent=380; item.saved=['ساحة الجمهورية','مجمع الكاسكيد']; item.expenses=[{name:'حجوزات مخططة',amount:380}]; }
+  if (item.id === 'yerevan-demo' && item.demoVersion !== 3) { item.demoVersion=3; item.destinations=seedDestinations.map(destination => ({...destination})); item.stops=Object.fromEntries(Object.entries(seedItinerary).map(([day,stops])=>[day,stops.map(stop=>({...stop}))])); item.bookings=seedBookings.map(booking => ({...booking})); }
   if (typeof item.travelers === 'number') item.travelers = {adults:item.travelers,children:0,infants:0,women:0,men:0};
   item.travelers ||= {adults:1,children:0,infants:0,women:0,men:0};
   item.checklist ||= index === state.activeTrip ? (state.checklist || []) : []; item.checkedItems ||= [];
