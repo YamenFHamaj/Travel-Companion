@@ -90,9 +90,9 @@ const escapeHtml = (value) => String(value).replace(/[&<>"']/g, ch => ({ '&': '&
 function defaultEmergencyMessage() { const stop = trip()?.stops?.[selectedDay]?.[activeMapStop === null ? 0 : activeMapStop]; return state.language === 'ar' ? `مرحبًا،\nأنا ${state.profile.name || 'مسافر'} في رحلة ${trip()?.name || ''}.\nأنا حاليًا في اليوم ${selectedDay + 1}${stop ? ` قرب ${stop.name}` : ''}.\nأحتاج أن تتواصل معي للاطمئنان.` : `Hello,\nI am ${state.profile.name || 'a traveler'} on ${trip()?.name || 'my trip'}.\nI am currently on day ${selectedDay + 1}${stop ? ` near ${stop.name}` : ''}.\nPlease contact me to check in.`; }
 let toastTimer;
 function showToast(message) { const toast = $('#toast'); if (!toast) return; toast.textContent = message; toast.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove('show'), 2800); }
-function openModal({title, description='', fields=[], submitLabel, onSubmit, danger=false}) {
+function openModal({title, description='', descriptionHtml='', fields=[], submitLabel, onSubmit, danger=false}) {
   const copy = state.language === 'ar';
-  $('#modalTitle').textContent = title; $('#modalDescription').textContent = description;
+  $('#modalTitle').textContent = title; if (descriptionHtml) $('#modalDescription').innerHTML = descriptionHtml; else $('#modalDescription').textContent = description;
   $('#modalFields').innerHTML = fields.map(field => `<label>${escapeHtml(field.label)}${field.type === 'select' ? `<select name="${field.name}">${field.options.map(option => `<option value="${escapeHtml(option.value)}" ${option.value === field.value ? 'selected' : ''}>${escapeHtml(option.label)}</option>`).join('')}</select>` : `<input name="${field.name}" type="${field.type || 'text'}" value="${escapeHtml(field.value || '')}" ${field.min !== undefined ? `min="${field.min}"` : ''} ${field.required ? 'required' : ''}>`}</label>`).join('');
   $('#modalSubmit').textContent = submitLabel || (copy ? 'حفظ' : 'Save'); $('#modalSubmit').classList.toggle('danger', danger);
   $('#modalCancel').textContent = copy ? 'إلغاء' : 'Cancel'; $('#modalBackdrop').hidden = false;
@@ -156,11 +156,32 @@ function stopFoodGuide(stop) {
   const dietary = state.profile.dietaryPreferences?.length ? ` تفضيلاتك المحفوظة: ${state.profile.dietaryPreferences.join('، ')}؛ راجع المكونات مع المطعم قبل الطلب.` : '';
   return (key ? guides[key] : stop.stay ? 'اسأل الاستقبال عن مطاعم قريبة أو خدمة الغرف، واختر وجبة خفيفة إذا كان لديك انطلاق مبكر غدًا.' : 'ابحث عن خيار قريب من هذه المحطة، وراجع ساعات العمل والمكونات قبل الذهاب.') + dietary;
 }
-function showStopFoodGuide(index) { const item = trip().stops[selectedDay]?.[index]; if (!item) return; const copy = state.language === 'ar'; openModal({title:copy?`🍽️ أين آكل قرب ${item.name}؟`:`🍽️ Where to eat near ${item.name}?`,description:stopFoodGuide(item),fields:[],submitLabel:copy?'فهمت':'Got it',onSubmit:()=>{}}); }
+function stopFoodOptions(stop) {
+  if (Array.isArray(stop.foodRecommendations) && stop.foodRecommendations.length) return stop.foodRecommendations;
+  const byPlace = [
+    {match:/ساحة الجمهورية|سوق فيرنيستاج|مجمع الكاسكيد|ماتناداران|Republica Hotel/, options:[
+      {name:'Sherep Restaurant',rating:'4.6 ★',price:'≈ 9,500 ֏ لشخصين',note:'أرميني وعالمي · شارع أميريان'},
+      {name:'Tavern Yerevan',rating:'4.7 ★',price:'≈ 9,500 ֏ لشخصين',note:'أرميني تقليدي · مناسب للعشاء'}]},
+    {match:/معبد غارني|دير غيغارد/, options:[
+      {name:'Armenian Cuisine — Garni',rating:'3.4 ★',price:'≈ 3,000 ֏ لشخصين',note:'أكل أرمني محلي · قرب المعبد'},
+      {name:'Macrame Restaurant Garni',rating:'تحقق قبل الزيارة',price:'السعر عند الطلب',note:'إطلالة على معبد غارني'}]},
+    {match:/بحيرة سيفان|دير سيفانافانك|Bohemian Resort/, options:[
+      {name:'Ashot Yerkat Restaurant',rating:'تحقق قبل الزيارة',price:'≈ 2,000–3,000 ֏',note:'سمك مشوي وإطلالة على بحيرة سيفان'},
+      {name:'مطاعم بحيرة سيفان',rating:'اختر عبر الخريطة',price:'≈ 3,000–7,000 ֏',note:'اطلب سمك الإشخان أو أكلًا أرمنيًا محليًا'}]},
+    {match:/هاغارتسين|ديليجان|Dilijan/, options:[
+      {name:'The Spot DLJN',rating:'4.6 ★',price:'≈ 5,500 ֏ لشخصين',note:'خوروفاتس ومشاوي · ديليجان'},
+      {name:'Kchuch Restaurant',rating:'4.2 ★',price:'≈ 4,500 ֏ لشخصين',note:'أكل أرمني منزلي · مناسب للعائلات'}]},
+    {match:/فاردانانتس|القلعة السوداء|غيومري|Gyumri/, options:[
+      {name:'Red Velvet Bakery',rating:'4.8 ★',price:'≈ 1,200 ֏',note:'مخبوزات وحلويات · وجبة خفيفة'},
+      {name:'Victoria Wedding Hall',rating:'4.7 ★',price:'≈ 4,500 ֏ لشخصين',note:'مطبخ أرمني · مناسب لعشاء هادئ'}]},
+  ];
+  return byPlace.find(group => group.match.test(stop.name))?.options || [{name:'اقتراحات قريبة من المحطة',rating:'عند ربط Google Places',price:'يظهر حسب اختيارك',note:stopFoodGuide(stop)}];
+}
+function showStopFoodGuide(index) { const item = trip().stops[selectedDay]?.[index]; if (!item) return; const copy = state.language === 'ar'; const options = stopFoodOptions(item); const dietary = state.profile.dietaryPreferences?.length ? `<p class="food-preferences">🌿 ${copy?'تفضيلاتك:':'Your preferences:'} ${escapeHtml(state.profile.dietaryPreferences.join('، '))}</p>` : ''; const cards = options.map(option => `<article class="restaurant-card"><div><strong>${escapeHtml(option.name)}</strong><small>${escapeHtml(option.note)}</small></div><div class="restaurant-meta"><b>${escapeHtml(option.rating)}</b><span>${escapeHtml(option.price)}</span></div></article>`).join(''); const notice = copy ? 'بيانات ديمو مستندة إلى لقطات قوائم حديثة؛ راجع ساعات العمل والقائمة والتقييم قبل الذهاب.' : 'Prototype data based on recent listing snapshots; verify hours, menu, and rating before visiting.'; openModal({title:copy?`🍽️ أين آكل قرب ${item.name}؟`:`🍽️ Where to eat near ${item.name}?`,descriptionHtml:`${dietary}<div class="restaurant-list">${cards}</div><p class="restaurant-notice">ⓘ ${notice}</p>`,fields:[],submitLabel:copy?'فهمت':'Got it',onSubmit:()=>{}}); }
 
 function renderStops() {
   const items = trip().stops[selectedDay] || [];
-  $('#route').innerHTML = items.length ? items.map((item,index) => `<div class="stop"><span class="time">${escapeHtml(item.time)}</span><button type="button" class="place place-button ${index===activeMapStop?'selected-stop':''}" data-map-stop="${index}">${item.photo ? `<img class="place-photo" src="${escapeHtml(item.photo)}" alt="${escapeHtml(item.name)}">` : ''}<strong>${escapeHtml(item.name)}${item.stay ? ` <b class="stay-badge">${state.language==='ar'?'إقامة':'Stay'}</b>` : ''}</strong><small>${escapeHtml(item.detail || '')}</small>${index ? `<em class="travel-time">↔ ${escapeHtml(item.travelFromPrevious || (state.language==='ar'?'١٠ دقائق تقريبًا':'About 10 min'))}</em>` : `<em class="travel-time start">● ${escapeHtml(item.travelFromPrevious || (state.language==='ar'?'بداية اليوم':'Day start'))}</em>`}<span class="tag">${escapeHtml(item.length || t('addDetail'))}</span></button><span class="place-icon">${escapeHtml(item.icon || '📍')}</span><button type="button" class="stop-details" data-stop-details="${index}">ⓘ ${state.language==='ar'?'لماذا أزورها؟':'Why visit?'}</button><button type="button" class="stop-details food-details" data-stop-food="${index}">🍽️ ${state.language==='ar'?'أين آكل؟':'Where to eat?'}</button></div>`).join('') : `<p style="color:var(--muted);font-size:13px;padding:10px 0">${t('empty')}</p>`;
+  $('#route').innerHTML = items.length ? items.map((item,index) => `<div class="stop"><span class="time">${escapeHtml(item.time)}</span><button type="button" class="place place-button ${index===activeMapStop?'selected-stop':''}" data-map-stop="${index}">${item.photo ? `<img class="place-photo" src="${escapeHtml(item.photo)}" alt="${escapeHtml(item.name)}">` : ''}<strong>${escapeHtml(item.name)}${item.stay ? ` <b class="stay-badge">${state.language==='ar'?'إقامة':'Stay'}</b>` : ''}</strong><small>${escapeHtml(item.detail || '')}</small>${index ? `<em class="travel-time">↔ ${escapeHtml(item.travelFromPrevious || (state.language==='ar'?'١٠ دقائق تقريبًا':'About 10 min'))}</em>` : `<em class="travel-time start">● ${escapeHtml(item.travelFromPrevious || (state.language==='ar'?'بداية اليوم':'Day start'))}</em>`}<span class="tag">${escapeHtml(item.length || t('addDetail'))}</span></button><span class="place-icon">${escapeHtml(item.icon || '📍')}</span><div class="stop-actions"><button type="button" class="stop-details" data-stop-details="${index}">ⓘ ${state.language==='ar'?'لماذا أزورها؟':'Why visit?'}</button><button type="button" class="stop-details food-details" data-stop-food="${index}">🍽️ ${state.language==='ar'?'أين آكل؟':'Where to eat?'}</button></div></div>`).join('') : `<p style="color:var(--muted);font-size:13px;padding:10px 0">${t('empty')}</p>`;
   document.querySelectorAll('[data-map-stop]').forEach(button => button.addEventListener('click', () => focusMapStop(Number(button.dataset.mapStop))));
   document.querySelectorAll('[data-stop-details]').forEach(button => button.addEventListener('click', () => showStopGuide(Number(button.dataset.stopDetails))));
   document.querySelectorAll('[data-stop-food]').forEach(button => button.addEventListener('click', () => showStopFoodGuide(Number(button.dataset.stopFood))));
