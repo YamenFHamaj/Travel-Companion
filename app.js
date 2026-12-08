@@ -8,7 +8,7 @@ import { ItineraryManager } from './js/intelligence/itinerary-manager.js';
 import { generateReplanSuggestions, applyReplanSuggestion } from './js/intelligence/smart-replanning-engine.js';
 import { TripRepository } from './js/repositories/trip-repository.js';
 
-const APP_VERSION = '1.15.1';
+const APP_VERSION = '1.15.2';
 const itineraryManager = new ItineraryManager();
 
 // Front end prototype data is kept in the browser. Replace this store with API calls later.
