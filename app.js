@@ -287,7 +287,7 @@ function translate() {
   $('.headingrow h1').textContent = t('heading');
   $('.headingrow p').textContent = t('subheading');
   $('#newTrip').textContent = t('newTrip');
-  $('#exportTreasureMap').textContent = en ? '⬇ Export full map' : '⬇ تصدير الخريطة كاملة';
+  $('#exportTreasureMap').textContent = en ? '✦ Save adventure map' : '✦ احفظ خريطة المغامرة';
   $('.it-head h3').textContent = t('itinerary');
   $('#addStop').textContent = t('addStop');
   $('.budget .cardtitle h3').textContent = t('budget');
