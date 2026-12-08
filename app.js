@@ -89,6 +89,7 @@ const treasureMapExporter = new TreasureMapExporter();
 let selectedDay = 0, activeMapDestination = 0, activeMapStop = null;
 const $ = (selector) => document.querySelector(selector);
 const save = () => tripRepository.save(state);
+window.addEventListener('travel-profile-updated', event => { state.profile={...state.profile,...event.detail}; save(); translate(); });
 const trip = () => state.trips[state.activeTrip];
 const tripData = () => trip();
 const syncMapSelection = selection => { selectedDay = selection.selectedDay; activeMapStop = selection.selectedStopIndex; activeMapDestination = selection.selectedDestinationIndex; return selection; };
