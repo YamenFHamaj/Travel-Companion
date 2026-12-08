@@ -328,6 +328,9 @@ function translate() {
   $('.headingrow p').textContent = t('subheading');
   $('#newTrip').textContent = t('newTrip');
   $('#tripSafety').textContent = en ? '⚠️ Trip safety' : '⚠️ تنبيهات الرحلة';
+  $('#tripSafetyTitle').textContent = en ? 'Important safety notes before your trip' : 'تنبيهات مهمة قبل الرحلة';
+  $('#tripSafetyNote').textContent = en ? 'Review restricted areas and local rules before you leave.' : 'راجع المناطق المقيّدة والقوانين المحلية قبل الانطلاق.';
+  $('#tripSafetyInline').textContent = en ? 'View alerts' : 'عرض التنبيهات';
   $('#exportTreasureMap').textContent = en ? '✦ Save adventure map' : '✦ احفظ خريطة المغامرة';
   $('.it-head h3').textContent = t('itinerary');
   $('#addStop').textContent = t('addStop');
@@ -502,6 +505,7 @@ $('#addStop').addEventListener('click', () => {
 });
 $('#newTrip').addEventListener('click', () => showView('create'));
 $('#tripSafety').addEventListener('click', openTripSafety);
+$('#tripSafetyInline').addEventListener('click', openTripSafety);
 $('#exportTreasureMap').addEventListener('click', exportTreasureMap);
 $('#editBudget').addEventListener('click', event => {
   event.preventDefault();
