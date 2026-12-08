@@ -15,6 +15,7 @@ const findCoordinates = name => {
 /** Geographic Layer: owns coordinate lookup, route geometry, bounds and Google embed URLs. */
 export class DemoGeographicMapProvider {
   getDestinationCoordinates(destination) {
+    if (isCoordinate(destination?.latitude) && isCoordinate(destination?.longitude)) return createMapLocation({id: destination?.id || String(destination?.name || destination), name: destination?.name || destination?.city || String(destination), latitude: destination.latitude, longitude: destination.longitude});
     const coordinates = findCoordinates(destination?.city || destination?.name || destination);
     return coordinates ? createMapLocation({id: destination?.id || String(destination), name: destination?.city || destination?.name || String(destination), latitude: coordinates[0], longitude: coordinates[1]}) : null;
   }
@@ -31,7 +32,7 @@ export class DemoGeographicMapProvider {
   }
 
   getMapData({destination, stops = [], selectedStop, previousStop, country = ''}) {
-    const target = selectedStop?.name || destination?.city || destination?.country || country;
+    const target = selectedStop?.mapQuery || selectedStop?.name || destination?.city || destination?.country || country;
     const route = previousStop && selectedStop ? this.getRouteGeometry(previousStop, selectedStop) : null;
     const stopLocations = stops.map((stop, index) => {
       const location = this.getDestinationCoordinates({...stop, id:`stop-${index}`});
@@ -40,7 +41,7 @@ export class DemoGeographicMapProvider {
     const destinationLocation = this.getDestinationCoordinates(destination);
     const allLocations = [...(destinationLocation ? [destinationLocation] : []), ...stopLocations];
     const embedUrl = previousStop && selectedStop
-      ? `https://www.google.com/maps?saddr=${encodeURIComponent(`${previousStop.name}, ${country}`)}&daddr=${encodeURIComponent(`${selectedStop.name}, ${country}`)}&output=embed`
+      ? `https://www.google.com/maps?saddr=${encodeURIComponent(previousStop.mapQuery || `${previousStop.name}, ${country}`)}&daddr=${encodeURIComponent(selectedStop.mapQuery || `${selectedStop.name}, ${country}`)}&output=embed`
       : `https://www.google.com/maps?q=${encodeURIComponent(`${target}, ${country}`)}&z=14&output=embed`;
     return {embedUrl, target, route, destination:destinationLocation, selectedLocation:this.getDestinationCoordinates(selectedStop), stopLocations, routeGeometry:{coordinates:stopLocations}, bounds:this.calculateBounds(allLocations)};
   }
