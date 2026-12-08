@@ -6,8 +6,9 @@ import { analyzeTrip } from './js/intelligence/trip-analyzer.js';
 import { scoreTrip } from './js/intelligence/trip-scoring-engine.js';
 import { ItineraryManager } from './js/intelligence/itinerary-manager.js';
 import { generateReplanSuggestions, applyReplanSuggestion } from './js/intelligence/smart-replanning-engine.js';
+import { TripRepository } from './js/repositories/trip-repository.js';
 
-const APP_VERSION = '1.15.0';
+const APP_VERSION = '1.15.1';
 const itineraryManager = new ItineraryManager();
 
 // Front end prototype data is kept in the browser. Replace this store with API calls later.
@@ -63,12 +64,7 @@ const translations = {
   ar: { greeting: 'صباح الخير، يامن', heading: 'خطّط لرحلتك القادمة ✨', subheading: 'كل تفاصيل رحلتك، مرتّبة في مكان واحد.', newTrip: '＋ رحلة جديدة', itinerary: 'برنامج الرحلة', addStop: '＋　أضف محطة للبرنامج', budget: 'ميزانية الرحلة', edit: 'تعديل الميزانية ←', tip: 'اقتراح لرحلتك', saved: 'أماكن محفوظة', weather: 'طقس معتدل', left: 'متبقي', places: 'محطات اليوم', addDetail: 'أضفتها للتو · قابلة للتعديل', tripPrompt: 'إلى أين ستكون رحلتك؟', daysPrompt: 'كم يومًا؟', budgetPrompt: 'ما ميزانية الرحلة؟', currencyPrompt: 'اختر رمز العملة: USD, AED, SAR, EUR, GBP, JPY, TRY', currencyLabel: 'العملة المفضلة', stopPrompt: 'ما المكان الذي تريد إضافته؟', empty: 'لا توجد محطات لهذا اليوم بعد.', created: 'تم إنشاء الرحلة وحفظها على هذا الجهاز.', lang: 'EN' },
   en: { greeting: 'Good morning, Yamen', heading: 'Plan your next trip ✨', subheading: 'All your trip details, organized in one place.', newTrip: '＋ New trip', itinerary: 'Your itinerary', addStop: '＋　Add a stop', budget: 'Trip budget', edit: 'Edit budget ←', tip: 'A tip for your trip', saved: 'Saved places', weather: 'Mild weather', left: 'Remaining', places: 'Stops today', addDetail: 'Just added · editable', tripPrompt: 'Where are you going?', daysPrompt: 'How many days?', budgetPrompt: 'What is your trip budget?', currencyPrompt: 'Choose a currency code: USD, AED, SAR, EUR, GBP, JPY, TRY', currencyLabel: 'Preferred currency', stopPrompt: 'What place would you like to add?', empty: 'No stops planned for this day yet.', created: 'Trip created and saved on this device.', lang: 'عربي' }
 };
-// This adapter is the only persistence boundary. Replace its two methods with
-// API calls later without changing the UI data contract or view logic.
-const tripRepository = {
-  load() { try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || null; } catch { return null; } },
-  save(nextState) { localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState)); }
-};
+const tripRepository = new TripRepository({key:STORAGE_KEY});
 let state = tripRepository.load();
 if (!state || !Array.isArray(state.trips) || !state.trips.length) {
   state = { language: 'ar', activeTrip: 0, profile: {name:'يامن', nationality:''}, preferences: {theme:'system'}, trips: [{ id:'yerevan-demo', demoVersion:3, name: 'رحلة أرمينيا', country: 'أرمينيا', destinations:seedDestinations.map(destination => ({...destination})), currency: 'USD', days: 5, travelers: {adults:2,children:0,infants:0,women:1,men:1}, budget: 1200, spent: 380, stops: seedItinerary, saved: ['ساحة الجمهورية', 'مجمع الكاسكيد'], checklist: ['جواز السفر', 'تأكيد السكن'], checkedItems: [], notes: '', chat: [], bookings: seedBookings.map(booking => ({...booking})), documents: [{name:'تأكيد السكن.pdf',type:'PDF'}], expenses: [{name:'حجوزات مخططة',amount:380}], interests:['food','culture'] }] };
