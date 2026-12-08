@@ -158,6 +158,39 @@ function showStopKidsGuide(index, expanded=false) { const item = trip().stops[se
 function medicalOptions(stop) { const yerevan=/يريفان|الجمهورية|فيرنيستاج|الكاسكيد|ماتناداران|Republica/.test(`${stop.name} ${stop.detail}`); const options=yerevan ? [{name:'Erebuni Medical Center',note:'مركز متعدد التخصصات في يريفان',price:'≈ 10,000–25,000 ֏ للاستشارة'},{name:'Izmirlian Medical Center',note:'مركز طبي مع قائمة أسعار منشورة',price:'≈ 10,000–25,000 ֏ للاستشارة'}] : [{name:`مركز طبي قرب ${stop.name}`,note:'ابحث عن أقرب خيار على Google Maps قبل التوجّه',price:'≈ 10,000–25,000 ֏ للاستشارة'},{name:`مستشفى قريب من ${stop.name}`,note:'اختر النتيجة الأعلى تقييمًا والمفتوحة حاليًا',price:'≈ 10,000–25,000 ֏ للاستشارة'}]; return options.map(option=>({...option,mapUrl:`https://www.google.com/maps/search/${encodeURIComponent(`${option.name}, ${stop.name}, Armenia`)}`})); }
 function openMedicalCenters(index) { const item=trip().stops[selectedDay]?.[index]; if (!item) return; const copy=state.language==='ar'; const cards=medicalOptions(item).map(option=>`<article class="restaurant-card medical-card"><div><strong>${escapeHtml(option.name)}</strong><small>${escapeHtml(option.note)}</small></div><div class="restaurant-meta"><b>${escapeHtml(option.price)}</b><a class="medical-map-link" target="_blank" rel="noopener" href="${escapeHtml(option.mapUrl)}">🗺️ ${copy?'افتح الخريطة':'Open map'}</a></div></article>`).join(''); const notice=copy?'الأسعار نطاق تقريبي لاستشارة فقط وليست عرضًا طبيًا أو سعرًا مؤكدًا؛ أكّد التكلفة والتغطية والتوفر مباشرةً قبل الذهاب.':'Prices are consultation-only estimates, not a medical quote; confirm cost, coverage, and availability directly before going.'; openModal({title:copy?`🏥 أفضل خيارين طبيين قرب ${item.name}`:`🏥 Two medical options near ${item.name}`,descriptionHtml:`<div class="restaurant-list">${cards}</div><p class="restaurant-notice">ⓘ ${notice}</p>`,fields:[],submitLabel:copy?'فهمت':'Got it',onSubmit:()=>{}}); }
 function openExchangePlaces(index) { const item=trip().stops[selectedDay]?.[index]; if (!item) return; const copy=state.language==='ar'; const options=[{name:copy?'محلات صرافة قريبة':'Nearby exchange offices',note:copy?'ابحث عن الأسعار وساعات العمل قرب محطتك.':'Compare displayed rates and opening hours near this stop.',query:`currency exchange near ${item.name}, ${trip().country}`},{name:copy?'بنك مع خدمة صرافة':'Bank branch with exchange',note:copy?'خيار ثانٍ للمقارنة قبل تبديل العملة.':'A second option to compare before exchanging.',query:`bank currency exchange near ${item.name}, ${trip().country}`}]; const cards=options.map(option=>`<article class="restaurant-card exchange-card"><div><strong>${escapeHtml(option.name)}</strong><small>${escapeHtml(option.note)}</small></div><div class="restaurant-meta"><a class="medical-map-link" target="_blank" rel="noopener" href="https://www.google.com/maps/search/${encodeURIComponent(option.query)}">🗺️ ${copy?'افتح الخريطة':'Open map'}</a></div></article>`).join(''); const notice=copy?'لا يعرض النموذج أسعار صرف مباشرة. قارن سعر الشراء والبيع والعمولة في المكان قبل إتمام العملية.':'This prototype does not show live exchange rates. Compare buy/sell rates and fees at the venue before exchanging.'; openModal({title:copy?`💱 صرافة قرب ${item.name}`:`💱 Currency exchange near ${item.name}`,descriptionHtml:`<div class="restaurant-list">${cards}</div><p class="restaurant-notice">ⓘ ${notice}</p>`,fields:[],submitLabel:copy?'فهمت':'Got it',onSubmit:()=>{}}); }
+function openTripSafety() {
+  const copy = state.language === 'ar';
+  const isArmenia = /armenia|أرمينيا|ارمينيا/i.test(`${trip().country} ${trip().name}`);
+  const title = copy ? `⚠️ تنبيهات رحلة ${trip().name}` : `⚠️ Safety notes for ${trip().name}`;
+  const officialLinks = isArmenia
+    ? `<div class="kids-actions"><a class="feature-action" target="_blank" rel="noopener" href="https://www.gov.uk/foreign-travel-advice/armenia/warnings-and-insurance">${copy?'تنبيه FCDO الرسمي':'Official FCDO advisory'}</a><a class="feature-action" target="_blank" rel="noopener" href="https://travel.state.gov/en/international-travel/travel-advisories/armenia.html">${copy?'تنبيه وزارة الخارجية الأميركية':'U.S. State Department advisory'}</a></div>`
+    : `<div class="kids-actions"><a class="feature-action" target="_blank" rel="noopener" href="https://www.gov.uk/foreign-travel-advice">${copy?'تحقق من تنبيهات السفر الرسمية':'Check official travel advisories'}</a></div>`;
+  const rules = isArmenia
+    ? (copy ? [
+      '<strong>المناطق التي تُتجنب:</strong> لا تقترب من مسافة ٥ كم من كامل الحدود الشرقية مع أذربيجان، ولا تسلك طريق M16/H26 بين إيجيڤان ونويمبيريان؛ تأكد من المسار قبل الانطلاق.',
+      '<strong>الحدود والمشي:</strong> لا تمشِ أو تقُد خارج الطرق قرب الحدود؛ قد لا تُظهر الخرائط أو GPS الحدود بدقة، وقد توجد مناطق مقيّدة أو مخلفات حرب.',
+      '<strong>أشياء ممنوعة:</strong> لا تصوّر قواعد أو معدات أو منشآت عسكرية. المخدرات ومنتجات القنّب/CBD/THC غير قانونية، حتى لو كانت موصوفة طبيًا في بلد آخر.',
+      '<strong>داخل المدن والطرق:</strong> تجنب التجمعات والاحتجاجات، واحذر من النشل. لا تقُد ليلًا خارج المدن إن أمكن؛ الطرق والإنارة قد تكونان ضعيفتين، والجبال تحتاج متابعة طقس ومسار.'
+    ] : [
+      '<strong>Areas to avoid:</strong> Do not go within 5 km of Armenia’s eastern border with Azerbaijan, and avoid the M16/H26 road between Ijevan and Noyemberyan. Verify the route before departing.',
+      '<strong>Borders and hiking:</strong> Do not hike or drive off-road near borders. Maps and GPS may not accurately show boundaries, and restricted areas or remnants of conflict may exist.',
+      '<strong>Prohibited conduct:</strong> Do not photograph military bases, equipment, or installations. Illegal drugs and cannabis/CBD/THC products are prohibited, including products prescribed elsewhere.',
+      '<strong>In cities and on roads:</strong> Avoid demonstrations and watch valuables. Avoid driving outside towns after dark where possible; road conditions and lighting can be poor, and mountain travel needs weather and route checks.'
+    ])
+    : (copy ? [
+      '<strong>راجع المصدر الرسمي:</strong> قواعد المناطق المقيّدة والقوانين تختلف حسب بلد وجهتك وقد تتغير بسرعة.',
+      '<strong>الحدود والطرق:</strong> لا تدخل مناطق حدودية أو عسكرية أو مسارات مغلقة من دون تحقق رسمي محلي.',
+      '<strong>المحظورات:</strong> راجع قيود التصوير، الأدوية، القيادة، والطائرات المسيّرة قبل السفر.',
+      '<strong>الواقع المحلي:</strong> راقب الطقس والطرق والتنبيهات المحلية يوميًا، خصوصًا قبل الرحلات البعيدة أو الجبلية.'
+    ] : [
+      '<strong>Check an official source:</strong> Restricted areas and laws vary by destination and can change quickly.',
+      '<strong>Borders and roads:</strong> Do not enter border, military, or closed areas without official local verification.',
+      '<strong>Restrictions:</strong> Review rules on photography, medication, driving, and drones before travelling.',
+      '<strong>Local conditions:</strong> Check weather, roads, and local alerts daily, especially for remote or mountain travel.'
+    ]);
+  const notice = copy ? 'هذه تنبيهات توعوية للنموذج وليست بديلًا عن التنبيهات الحية أو تعليمات السلطات. افتح المصدر الرسمي في يوم السفر أيضًا.' : 'These are prototype safety prompts, not a substitute for live advisories or local authority instructions. Recheck the official source on your travel day.';
+  openModal({title,descriptionHtml:`<div class="restaurant-list">${rules.map((rule,index)=>`<article class="restaurant-card ${index===0?'medical-card':''}"><div><strong>${index===0?'📍':index===1?'🥾':index===2?'📷':'🛣️'} ${copy?['أماكن تحتاج تجنبًا','التنقل قرب الحدود','قوانين وأشياء ممنوعة','سلامة يومية'][index]:['Areas to avoid','Border movement','Rules and prohibitions','Daily safety'][index]}</strong><small>${rule}</small></div></article>`).join('')}</div>${officialLinks}<p class="restaurant-notice">ⓘ ${notice}</p>`,fields:[],submitLabel:copy?'فهمت':'I understand',onSubmit:()=>{}});
+}
 function stopFoodGuide(stop) {
   if (stop.foodGuide) return stop.foodGuide;
   const guides = {
@@ -291,6 +324,7 @@ function translate() {
   $('.headingrow h1').textContent = t('heading');
   $('.headingrow p').textContent = t('subheading');
   $('#newTrip').textContent = t('newTrip');
+  $('#tripSafety').textContent = en ? '⚠️ Trip safety' : '⚠️ تنبيهات الرحلة';
   $('#exportTreasureMap').textContent = en ? '✦ Save adventure map' : '✦ احفظ خريطة المغامرة';
   $('.it-head h3').textContent = t('itinerary');
   $('#addStop').textContent = t('addStop');
@@ -463,6 +497,7 @@ $('#addStop').addEventListener('click', () => {
   openModal({title:state.language==='ar'?'أضف محطة':'Add a stop',description:state.language==='ar'?'أضف مكانًا إلى اليوم المحدد في برنامجك.':'Add a place to the selected day in your itinerary.',fields:[{name:'name',label:state.language==='ar'?'اسم المكان':'Place name',required:true},{name:'time',label:state.language==='ar'?'الوقت':'Time',type:'time',value:'17:00',required:true}],submitLabel:state.language==='ar'?'أضف للبرنامج':'Add to itinerary',onSubmit:values=>{if(!values.name.trim())return false;const current=trip();current.stops[selectedDay] ||= [];current.stops[selectedDay].push({time:values.time,name:values.name.trim(),detail:t('addDetail'),length:state.language==='ar'?'قابلة للتعديل':'Editable',icon:'📍'});save();renderStops();showToast(state.language==='ar'?'تمت إضافة المحطة.':'Stop added.');}});
 });
 $('#newTrip').addEventListener('click', () => showView('create'));
+$('#tripSafety').addEventListener('click', openTripSafety);
 $('#exportTreasureMap').addEventListener('click', exportTreasureMap);
 $('#editBudget').addEventListener('click', event => {
   event.preventDefault();
