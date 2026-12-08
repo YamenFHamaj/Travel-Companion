@@ -7,8 +7,9 @@ import { scoreTrip } from './js/intelligence/trip-scoring-engine.js';
 import { ItineraryManager } from './js/intelligence/itinerary-manager.js';
 import { generateReplanSuggestions, applyReplanSuggestion } from './js/intelligence/smart-replanning-engine.js';
 import { TripRepository } from './js/repositories/trip-repository.js';
+import { createTripExport, expensesCsv, itineraryCsv, printableTripHtml, validateTripImport } from './js/export/trip-export-service.js';
 
-const APP_VERSION = '1.15.2';
+const APP_VERSION = '1.16.0';
 const itineraryManager = new ItineraryManager();
 
 // Front end prototype data is kept in the browser. Replace this store with API calls later.
@@ -93,6 +94,21 @@ const treasureMapExporter = new TreasureMapExporter();
 let selectedDay = 0, activeMapDestination = 0, activeMapStop = null;
 const $ = (selector) => document.querySelector(selector);
 const save = () => tripRepository.save(state);
+let deferredInstallPrompt = null;
+function updateConnectionStatus() {
+  const online = navigator.onLine;
+  const status = $('#connectionStatus');
+  if (status) { status.textContent = state.language === 'ar' ? (online ? '● متصل' : '● دون إنترنت') : (online ? '● Online' : '● Offline'); status.classList.toggle('offline', !online); }
+  document.documentElement.dataset.connection = online ? 'online' : 'offline';
+  if ($('#routeMapContent')) renderRouteMap();
+}
+function downloadText(filename, content, type = 'text/plain;charset=utf-8') { const blob = new Blob([content], {type}); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = filename; document.body.append(link); link.click(); link.remove(); URL.revokeObjectURL(url); }
+function fileStem() { return (trip().name || 'trip').trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, '-').slice(0, 60) || 'trip'; }
+function printTrip() { const popup = window.open('', '_blank'); if (!popup) { showToast(state.language === 'ar' ? 'اسمح بالنوافذ المنبثقة لطباعة الملخص.' : 'Allow pop-ups to print the summary.'); return; } popup.opener = null; popup.document.write(printableTripHtml(trip(), {language:state.language, profile:state.profile})); popup.document.close(); popup.addEventListener('load', () => popup.print(), {once:true}); }
+window.addEventListener('online', () => { updateConnectionStatus(); showToast(state.language === 'ar' ? 'عاد الاتصال بالإنترنت.' : 'You are back online.'); });
+window.addEventListener('offline', () => { updateConnectionStatus(); showToast(state.language === 'ar' ? 'أنت الآن دون إنترنت؛ ستبقى تعديلاتك محفوظة محليًا.' : 'You are offline; your edits remain stored locally.'); });
+window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); deferredInstallPrompt = event; const button = $('#installApp'); if (button) button.hidden = false; });
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./service-worker.js').catch(() => {}));
 window.addEventListener('travel-profile-updated', event => { state.profile={...state.profile,...event.detail}; save(); translate(); });
 const trip = () => state.trips[state.activeTrip];
 const tripData = () => trip();
@@ -287,6 +303,12 @@ function renderRouteMap() {
   const dayStops = trip().stops[selectedDay] || [];
   const selectedStop = activeMapStop === null ? null : dayStops[activeMapStop];
   const selectedDestination = destinations[activeMapDestination] || destinations[0];
+  if (!navigator.onLine) {
+    container.innerHTML = `<div class="offline-map"><strong>${copy ? 'الخريطة غير متاحة دون إنترنت' : 'Map unavailable offline'}</strong><p>${copy ? 'تبقى محطاتك محفوظة ويمكنك اختيارها لمراجعة تفاصيلها. Google Maps والخدمات الخارجية تحتاج اتصالًا.' : 'Your saved stops remain available. Google Maps and external services need a connection.'}</p><div class="offline-stops">${dayStops.map((stop,index) => `<button type="button" data-offline-map-stop="${index}">📍 ${escapeHtml(stop.name)}</button>`).join('') || `<span>${copy ? 'لا توجد محطات لهذا اليوم.' : 'No stops for this day.'}</span>`}</div></div>`;
+    container.querySelectorAll('[data-offline-map-stop]').forEach(button => button.addEventListener('click', () => focusMapStop(Number(button.dataset.offlineMapStop))));
+    $('.mapbadge').textContent = copy ? '🗺️　مسار الرحلة · دون إنترنت' : '🗺️　Trip route · Offline';
+    return;
+  }
   const mapCountry = selectedDestination.country || trip().country || '';
   const previousStop = selectedStop && activeMapStop > 0 ? dayStops[activeMapStop - 1] : null;
   const mapData = geographicMapProvider.getMapData({destination:selectedDestination, stops:dayStops, selectedStop, previousStop, country:mapCountry});
@@ -342,6 +364,9 @@ function translate() {
   $('#tripSafetyNote').textContent = en ? 'Review restricted areas and local rules before you leave.' : 'راجع المناطق المقيّدة والقوانين المحلية قبل الانطلاق.';
   $('#tripSafetyInline').textContent = en ? 'View alerts' : 'عرض التنبيهات';
   $('#localGuideDashboard').textContent = en ? '🧭 Local Guide' : '🧭 الدليل المحلي';
+  $('#intelligenceDashboard').textContent = en ? '✦ Trip intelligence' : '✦ ذكاء الرحلة';
+  $('#exportDashboard').textContent = en ? '⇩ Export trip' : '⇩ تصدير الرحلة';
+  $('#installApp').textContent = en ? '↓ Install app' : '↓ تثبيت التطبيق';
   $('#exportTreasureMap').textContent = en ? '✦ Save adventure map' : '✦ احفظ خريطة المغامرة';
   $('.it-head h3').textContent = t('itinerary');
   $('#addStop').textContent = t('addStop');
@@ -354,6 +379,7 @@ function translate() {
   $('#tripTitle').textContent = trip().name;
   $('#tripMeta').textContent = `${destinationNames()} · ${trip().days} ${en ? 'days' : 'أيام'} · ${travelerTotal()} ${en ? 'travelers' : 'مسافرين'}`;
   renderRouteMap();
+  updateConnectionStatus();
   renderDays(); renderStops(); renderBudget();
   if (activeView !== 'home') showView(activeView);
 }
@@ -385,12 +411,14 @@ function showView(view) {
   document.querySelectorAll('[data-view]').forEach(button => button.classList.toggle('active', button.dataset.view === view));
   if (home) return;
   const copy = state.language === 'ar';
-  const titles = { trips: copy ? 'رحلاتي' : 'My trips', create: copy ? 'أنشئ رحلتك' : 'Create a trip', planner: copy ? 'مخطط الرحلة الذكي' : 'Smart trip planner', explore: copy ? 'اكتشف وجهتك' : 'Explore destinations', saved: copy ? 'أماكنك المحفوظة' : 'Saved places', budget: t('budget'), organizer: copy ? 'منظّم الرحلة' : 'Trip organizer', bookings: copy ? 'الحجوزات والوثائق' : 'Bookings & documents', suggestions: copy ? 'اقتراحات لرحلتك' : 'Suggestions for your trip', profile: copy ? 'ملفك الشخصي' : 'Your profile', assistant: copy ? 'مساعد الرحلة' : 'Trip assistant', localGuide: copy ? 'الدليل المحلي' : 'Local Travel Guide', intelligence: copy ? 'ذكاء الرحلة' : 'Trip Intelligence', settings: copy ? 'التفضيلات' : 'Preferences' };
-  const descriptions = { trips: copy ? 'ابدأ رحلة جديدة أو افتح رحلة محفوظة.' : 'Start a new trip or open a saved trip.', create: copy ? 'أخبرنا عن رحلتك لنحضّر لك نقطة بداية.' : 'Tell us about the trip and we will prepare a starting point.', planner: copy ? 'اختَر اهتماماتك، ثم أنشئ خطة مبدئية قابلة للتعديل.' : 'Choose interests, then generate an editable starting plan.', explore: copy ? 'أفكار أولية تساعدك تبدأ تخطيطك.' : 'A few ideas to start planning.', saved: copy ? 'أماكن جمعتها لرحلتك.' : 'Places you have saved for this trip.', budget: copy ? 'نظرة على المبلغ المخطط والمصروف.' : 'A quick view of planned and spent costs.', organizer: copy ? 'قائمة تجهيزات وملاحظاتك.' : 'Your packing checklist and notes.', bookings: copy ? 'اجمع معلومات الحجز والوثائق في مكان واحد.' : 'Keep booking details and travel documents together.', suggestions: copy ? 'اقتراحات تجريبية مبنية على وجهتك واهتماماتك.' : 'Prototype suggestions based on your destination and interests.', profile: copy ? 'تُستخدم هذه البيانات لتخصيص الاقتراحات لاحقًا.' : 'These details can personalize future suggestions.', assistant: copy ? 'اسأل عن تنظيم اليوم أو اقتراح محطات.' : 'Ask for itinerary ideas and suggestions.', localGuide: copy ? 'معلومات محلية عملية لوجهتك قبل وأثناء الرحلة.' : 'Practical local information before and during your trip.', intelligence: copy ? 'تحليل قواعدي للوقت والتوازن والميزانية والتحضير.' : 'Rule-based analysis of timing, balance, budget, and preparation.', settings: copy ? 'إعدادات التجربة المحفوظة على هذا الجهاز.' : 'Prototype preferences stored on this device.' };
+  const titles = { trips: copy ? 'رحلاتي' : 'My trips', create: copy ? 'أنشئ رحلتك' : 'Create a trip', planner: copy ? 'مخطط الرحلة الذكي' : 'Smart trip planner', explore: copy ? 'اكتشف وجهتك' : 'Explore destinations', saved: copy ? 'أماكنك المحفوظة' : 'Saved places', budget: t('budget'), organizer: copy ? 'منظّم الرحلة' : 'Trip organizer', bookings: copy ? 'الحجوزات والوثائق' : 'Bookings & documents', suggestions: copy ? 'اقتراحات لرحلتك' : 'Suggestions for your trip', profile: copy ? 'ملفك الشخصي' : 'Your profile', assistant: copy ? 'مساعد الرحلة' : 'Trip assistant', localGuide: copy ? 'الدليل المحلي' : 'Local Travel Guide', intelligence: copy ? 'ذكاء الرحلة' : 'Trip Intelligence', export: copy ? 'تصدير واستيراد الرحلة' : 'Trip export & import', settings: copy ? 'التفضيلات' : 'Preferences' };
+  const descriptions = { trips: copy ? 'ابدأ رحلة جديدة أو افتح رحلة محفوظة.' : 'Start a new trip or open a saved trip.', create: copy ? 'أخبرنا عن رحلتك لنحضّر لك نقطة بداية.' : 'Tell us about the trip and we will prepare a starting point.', planner: copy ? 'اختَر اهتماماتك، ثم أنشئ خطة مبدئية قابلة للتعديل.' : 'Choose interests, then generate an editable starting plan.', explore: copy ? 'أفكار أولية تساعدك تبدأ تخطيطك.' : 'A few ideas to start planning.', saved: copy ? 'أماكن جمعتها لرحلتك.' : 'Places you have saved for this trip.', budget: copy ? 'نظرة على المبلغ المخطط والمصروف.' : 'A quick view of planned and spent costs.', organizer: copy ? 'قائمة تجهيزات وملاحظاتك.' : 'Your packing checklist and notes.', bookings: copy ? 'اجمع معلومات الحجز والوثائق في مكان واحد.' : 'Keep booking details and travel documents together.', suggestions: copy ? 'اقتراحات تجريبية مبنية على وجهتك واهتماماتك.' : 'Prototype suggestions based on your destination and interests.', profile: copy ? 'تُستخدم هذه البيانات لتخصيص الاقتراحات لاحقًا.' : 'These details can personalize future suggestions.', assistant: copy ? 'اسأل عن تنظيم اليوم أو اقتراح محطات.' : 'Ask for itinerary ideas and suggestions.', localGuide: copy ? 'معلومات محلية عملية لوجهتك قبل وأثناء الرحلة.' : 'Practical local information before and during your trip.', intelligence: copy ? 'تحليل قواعدي للوقت والتوازن والميزانية والتحضير.' : 'Rule-based analysis of timing, balance, budget, and preparation.', export: copy ? 'احفظ نسخة قابلة للنقل أو للطباعة من بيانات الرحلة الموجودة على هذا الجهاز.' : 'Save a portable or printable copy of trip data stored on this device.', settings: copy ? 'إعدادات التجربة المحفوظة على هذا الجهاز.' : 'Prototype preferences stored on this device.' };
   const head = `<div class="feature-head"><div><h2>${titles[view]}</h2><p>${descriptions[view]}</p></div></div>`;
   let body = '';
   if (view === 'intelligence') {
     body = intelligenceHtml(copy);
+  } else if (view === 'export') {
+    body = `<div class="export-note">${copy ? 'التصدير لا يرفع أي بيانات إلى خادم. الاستيراد ينشئ رحلة جديدة ولا يستبدل رحلتك الحالية. تحقق من بيانات الحجوزات قبل السفر.' : 'Export does not upload data to a server. Import creates a new trip and never replaces your current one. Verify booking details before travel.'}</div><div class="export-grid"><article class="feature-card export-card"><h3>🖨️ ${copy ? 'ملخص للطباعة / PDF' : 'Print / PDF summary'}</h3><p>${copy ? 'يفتح ملخصًا منظمًا؛ من نافذة الطباعة اختر “حفظ كـ PDF”.' : 'Opens a clean summary; choose “Save as PDF” in the print dialog.'}</p><button class="primary" id="printTrip">${copy ? 'فتح للطباعة' : 'Open to print'}</button></article><article class="feature-card export-card"><h3>JSON</h3><p>${copy ? 'نسخة كاملة من بيانات الرحلة قابلة للاستيراد لاحقًا.' : 'A full trip backup that can be imported later.'}</p><button class="feature-action" id="exportJson">${copy ? 'تنزيل JSON' : 'Download JSON'}</button></article><article class="feature-card export-card"><h3>CSV · ${copy ? 'البرنامج اليومي' : 'Daily itinerary'}</h3><p>${copy ? 'ملف جدولي للمحطات وأوقات الانتقال ومعلومات الخريطة المتاحة.' : 'Spreadsheet-ready stops, transfers, and available map details.'}</p><button class="feature-action" id="exportItineraryCsv">${copy ? 'تنزيل CSV' : 'Download CSV'}</button></article><article class="feature-card export-card"><h3>CSV · ${copy ? 'المصروفات' : 'Expenses'}</h3><p>${copy ? 'قائمة المصروفات المخططة أو المسجلة بعملة الرحلة.' : 'Planned or logged expenses in the trip currency.'}</p><button class="feature-action" id="exportExpensesCsv">${copy ? 'تنزيل CSV' : 'Download CSV'}</button></article><article class="feature-card export-card"><h3>↥ ${copy ? 'استيراد رحلة' : 'Import a trip'}</h3><p>${copy ? 'اختر ملف JSON صُدّر من Travel Companion بإصدار متوافق.' : 'Choose a JSON file exported from a compatible Travel Companion version.'}</p><input id="tripImportFile" type="file" accept="application/json,.json"><small id="tripImportStatus"></small></article></div>`;
   } else if (view === 'localGuide') {
     if (state.localGuide.tripId !== trip().id) { state.localGuide.tripId=trip().id; state.localGuide.destination=guideDestinationForTrip(trip()); save(); }
     body = localGuideHtml({language:state.language,destination:state.localGuide.destination,bookmarks:state.localGuide.bookmarks,preferredCurrency:trip().currency,family:Boolean(trip().travelers.children || trip().travelers.infants || tripData().interests?.includes('family'))});
@@ -447,6 +475,20 @@ function showView(view) {
   wireFeatureActions();
 }
 function wireFeatureActions() {
+  $('#printTrip')?.addEventListener('click', printTrip);
+  $('#exportJson')?.addEventListener('click', () => { downloadText(`${fileStem()}.travel-companion.json`, JSON.stringify(createTripExport(trip()), null, 2), 'application/json;charset=utf-8'); showToast(state.language === 'ar' ? 'تم تنزيل نسخة JSON للرحلة.' : 'Trip JSON backup downloaded.'); });
+  $('#exportItineraryCsv')?.addEventListener('click', () => { downloadText(`${fileStem()}-itinerary.csv`, itineraryCsv(trip()), 'text/csv;charset=utf-8'); showToast(state.language === 'ar' ? 'تم تنزيل برنامج الرحلة CSV.' : 'Itinerary CSV downloaded.'); });
+  $('#exportExpensesCsv')?.addEventListener('click', () => { downloadText(`${fileStem()}-expenses.csv`, expensesCsv(trip()), 'text/csv;charset=utf-8'); showToast(state.language === 'ar' ? 'تم تنزيل المصروفات CSV.' : 'Expenses CSV downloaded.'); });
+  $('#tripImportFile')?.addEventListener('change', async event => {
+    const input = event.currentTarget, status = $('#tripImportStatus'), file = input.files?.[0];
+    if (!file) return;
+    try {
+      const imported = validateTripImport(JSON.parse(await file.text()));
+      const copy = state.language === 'ar';
+      confirmAction({title:copy?'استيراد رحلة جديدة؟':'Import as a new trip?',description:copy?'لن تُستبدل الرحلة الحالية. ستُضاف نسخة جديدة إلى هذا الجهاز فقط.':'Your current trip will not be replaced. A new local copy will be added.',onConfirm:()=>{ const uniqueId=`trip-import-${Date.now()}`; state.trips.push({...imported,id:uniqueId,name:`${imported.name}${copy?' (مستوردة)':' (Imported)'}`}); state.activeTrip=state.trips.length-1; resetItinerarySelection(); save(); translate(); showView('home'); showToast(copy?'تم استيراد الرحلة كنسخة جديدة.':'Trip imported as a new copy.'); }});
+      status.textContent = copy ? 'تم التحقق من الملف. أكّد الاستيراد من النافذة.' : 'File validated. Confirm import in the dialog.';
+    } catch (error) { status.textContent = state.language === 'ar' ? 'لا يمكن قراءة الملف: تأكد أنه JSON متوافق وصادر من التطبيق.' : 'The file cannot be read: use a compatible JSON export from the app.'; input.value = ''; }
+  });
   const refreshIntelligence = () => { save(); renderTrip(); activeView==='intelligence' ? showView('intelligence') : showToast(state.language==='ar'?'تم تحديث البرنامج والتحليل.':'Itinerary and analysis updated.'); };
   document.querySelectorAll('[data-review-trip]').forEach(button=>button.addEventListener('click',()=>showView('intelligence')));
   document.querySelectorAll('[data-intel-undo]').forEach(button=>button.addEventListener('click',()=>{if(itineraryManager.undo(trip())) refreshIntelligence();}));
@@ -538,7 +580,9 @@ $('#tripSafety').addEventListener('click', openTripSafety);
 $('#tripSafetyInline').addEventListener('click', openTripSafety);
 $('#localGuideDashboard').addEventListener('click', () => showView('localGuide'));
 $('#intelligenceDashboard').addEventListener('click', () => showView('intelligence'));
+$('#exportDashboard').addEventListener('click', () => showView('export'));
 $('#exportTreasureMap').addEventListener('click', exportTreasureMap);
+$('#installApp').addEventListener('click', async () => { if (!deferredInstallPrompt) return; deferredInstallPrompt.prompt(); await deferredInstallPrompt.userChoice; deferredInstallPrompt = null; $('#installApp').hidden = true; });
 $('#editBudget').addEventListener('click', event => {
   event.preventDefault();
   openModal({title:state.language==='ar'?'تعديل الميزانية':'Edit budget',description:state.language==='ar'?'يمكنك تحديث الميزانية في أي وقت.':'You can update your budget at any time.',fields:[{name:'budget',label:state.language==='ar'?'الميزانية':'Budget',type:'number',value:String(trip().budget),min:0,required:true}],submitLabel:state.language==='ar'?'حفظ الميزانية':'Save budget',onSubmit:values=>{const budget=Number(values.budget);if(!Number.isFinite(budget)||budget<0)return false;trip().budget=budget;save();renderBudget();showToast(state.language==='ar'?'تم تحديث الميزانية.':'Budget updated.');}});
@@ -558,5 +602,6 @@ document.querySelectorAll('.mobilemenu button').forEach((button,i)=>{button.data
 const assistantNav=document.createElement('button');assistantNav.className='iconbtn';assistantNav.title='مساعد الرحلة';assistantNav.textContent='✧';assistantNav.dataset.view='assistant';assistantNav.addEventListener('click',()=>showView('assistant'));document.querySelector('.railnav').append(assistantNav);
 const localGuideNav=document.createElement('button');localGuideNav.className='iconbtn';localGuideNav.title='الدليل المحلي';localGuideNav.setAttribute('aria-label','الدليل المحلي');localGuideNav.textContent='🧭';localGuideNav.dataset.view='localGuide';localGuideNav.addEventListener('click',()=>showView('localGuide'));document.querySelector('.railnav').append(localGuideNav);
 const intelligenceNav=document.createElement('button');intelligenceNav.className='iconbtn';intelligenceNav.title='ذكاء الرحلة';intelligenceNav.setAttribute('aria-label','ذكاء الرحلة');intelligenceNav.textContent='✦';intelligenceNav.dataset.view='intelligence';intelligenceNav.addEventListener('click',()=>showView('intelligence'));document.querySelector('.railnav').append(intelligenceNav);
+const exportNav=document.createElement('button');exportNav.className='iconbtn';exportNav.title='تصدير واستيراد الرحلة';exportNav.setAttribute('aria-label','تصدير واستيراد الرحلة');exportNav.textContent='⇩';exportNav.dataset.view='export';exportNav.addEventListener('click',()=>showView('export'));document.querySelector('.railnav').append(exportNav);
 document.documentElement.dataset.theme = state.preferences.theme || 'system';
 translate();
