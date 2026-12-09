@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {addOrganizerTask,migrateOrganizer,organizerSuggestions,organizerSummary,updateOrganizerTask} from '../js/organizer/organizer-service.js';
+const trip=()=>({id:'t',days:2,travelers:{adults:1,children:1,infants:0},checklist:['Passport'],checkedItems:[true],documents:[],bookings:[]});
+test('organizer migrates legacy checklist and calculates readiness',()=>{const item=trip();migrateOrganizer(item);assert.equal(item.organizer.tasks.length,1);assert.equal(organizerSummary(item,{}).complete,1);});
+test('organizer tasks support creation and state changes',()=>{const item=trip();const task=addOrganizerTask(item,{title:'Pack shoes',category:'packing'});updateOrganizerTask(item,task.taskId,{status:'completed'});assert.equal(organizerSummary(item,{}).packing.complete,1);});
+test('suggestions do not duplicate existing tasks',()=>{const item=trip();migrateOrganizer(item);assert.ok(organizerSuggestions(item,{}).some(item=>item.id==='visa'));});

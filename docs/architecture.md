@@ -12,6 +12,7 @@
 - **Offline shell:** `manifest.json` and `service-worker.js` cache the first-party application shell after an online visit. Third-party map embeds are intentionally not cached.
 - **Budget domain:** `js/budget/budget-service.js` owns schema migration, category and expense calculations, daily allocations, reserve handling, manual currency conversion, forecasts, and deterministic alerts. Rendering code never computes budget figures itself.
 - **Estimate boundary:** `js/budget/budget-estimator.js` builds a versioned, provider-neutral request from itinerary data. It uses `window.TRAVEL_COMPANION_BUDGET_ENDPOINT` only when a future backend supplies it; browser code contains no Google or AI credentials.
+- **Organizer domain:** `js/organizer/organizer-service.js` migrates the legacy checklist into structured preparation tasks and calculates readiness plus non-duplicating suggestions from local trip, booking, document, traveler, and emergency-contact data.
 
 ## Current data flow
 
