@@ -15,7 +15,7 @@ import { applyIcon, icon } from './js/ui/icons.js';
 import { PRICING_PACKAGES } from './js/monetization/pricing-config.js';
 import { activateTripWithPass, migrateTripEntitlement, migrateWallet, purchaseDemo, walletSummary } from './js/monetization/trip-pass-service.js';
 
-const APP_VERSION = '1.19.6';
+const APP_VERSION = '1.19.7';
 const itineraryManager = new ItineraryManager();
 
 // Front end prototype data is kept in the browser. Replace this store with API calls later.
