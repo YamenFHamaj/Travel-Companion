@@ -1,4 +1,4 @@
-const CACHE_NAME = 'travel-companion-v1.18.2';
+const CACHE_NAME = 'travel-companion-v1.19.1';
 const APP_SHELL = [
   './', './index.html', './app.js', './auth.js', './auth.css', './manifest.json', './assets/icons/app-icon.svg',
   './js/local-guide.js', './js/geographic/demo-geographic-map-provider.js', './js/itinerary/itinerary-controller.js',
@@ -6,7 +6,8 @@ const APP_SHELL = [
   './js/intelligence/trip-scoring-engine.js', './js/intelligence/trip-analyzer.js', './js/intelligence/smart-replanning-engine.js',
   './js/intelligence/itinerary-manager.js', './js/repositories/trip-repository.js', './js/infrastructure/storage/local-storage-adapter.js',
   './js/services/trip-service.js', './js/export/trip-export-service.js', './js/ui/icons.js',
-  './js/budget/budget-service.js', './js/budget/budget-estimator.js', './js/organizer/organizer-service.js'
+  './js/budget/budget-service.js', './js/budget/budget-estimator.js', './js/organizer/organizer-service.js',
+  './js/monetization/pricing-config.js', './js/monetization/trip-pass-service.js'
 ];
 
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)).then(() => self.skipWaiting())));
