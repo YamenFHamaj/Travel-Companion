@@ -38,4 +38,4 @@ Offline access is best-effort browser caching: the first visit and service-worke
 - Currency conversion is only used when the traveler enters a manual rate; no live rates are claimed.
 - Payer, participants, and split metadata are retained in the expense schema, but an automatic settlement screen is not yet included.
 - Optimization alerts identify data-backed budget pressure. They do not invent discounted activities, external prices, or automatic itinerary changes.
-- The itinerary estimate button falls back to a local data-gap preview until the backend endpoint is configured. It never invents Google prices or converts an estimate into an actual payment.
+- The itinerary estimate button creates clearly labelled deterministic **mock demo** figures until the backend endpoint is configured. Mock figures are for reviewing the UI only, never claim Google or market pricing, and never become actual payments.
