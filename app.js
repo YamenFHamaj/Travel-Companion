@@ -11,8 +11,9 @@ import { createTripExport, expensesCsv, itineraryCsv, printableTripHtml, validat
 import { DEFAULT_CATEGORIES, addBudgetExpense, duplicateBudgetExpense, getBudgetAlerts, getBudgetSummary, getCategoryBreakdown, getDailyBudget, migrateBudget, removeBudgetExpense, setBudgetCategory, setEmergencyReserve } from './js/budget/budget-service.js';
 import { requestBudgetEstimate } from './js/budget/budget-estimator.js';
 import { TASK_CATEGORIES, addOrganizerTask, migrateOrganizer, organizerSuggestions, organizerSummary, removeOrganizerTask, setPaymentInfo, updateOrganizerTask } from './js/organizer/organizer-service.js';
+import { applyIcon, icon } from './js/ui/icons.js';
 
-const APP_VERSION = '1.18.1';
+const APP_VERSION = '1.18.2';
 const itineraryManager = new ItineraryManager();
 
 // Front end prototype data is kept in the browser. Replace this store with API calls later.
@@ -366,15 +367,17 @@ function translate() {
   $('.user-greeting').textContent = state.language === 'ar' ? `أهلًا، ${state.profile.name || 'صديقنا'}` : `Hi, ${state.profile.name || 'traveler'}`;
   $('.headingrow h1').textContent = t('heading');
   $('.headingrow p').textContent = t('subheading');
-  $('#newTrip').textContent = t('newTrip');
-  $('#tripSafety').textContent = en ? '⚠️ Trip safety' : '⚠️ تنبيهات الرحلة';
+  const labelWithIcon = (target, iconName, label, size=16) => { const element=$(target); if(element) element.innerHTML=`${icon(iconName,{size})}<span>${label}</span>`; };
+  document.querySelectorAll('[data-icon]').forEach(element=>applyIcon(element,element.dataset.icon,Number(element.dataset.iconSize)||20));
+  labelWithIcon('#newTrip','plus',t('newTrip'));
+  labelWithIcon('#tripSafety','shield',en ? 'Trip safety' : 'تنبيهات الرحلة',15);
   $('#tripSafetyTitle').textContent = en ? 'Important safety notes before your trip' : 'تنبيهات مهمة قبل الرحلة';
   $('#tripSafetyNote').textContent = en ? 'Review restricted areas and local rules before you leave.' : 'راجع المناطق المقيّدة والقوانين المحلية قبل الانطلاق.';
-  $('#localGuideDashboard').textContent = en ? '🧭 Local Guide' : '🧭 الدليل المحلي';
-  $('#intelligenceDashboard').textContent = en ? '✦ Trip intelligence' : '✦ ذكاء الرحلة';
-  $('#exportDashboard').textContent = en ? '⇩ Export trip' : '⇩ تصدير الرحلة';
-  $('#installApp').textContent = en ? '↓ Install app' : '↓ تثبيت التطبيق';
-  $('#exportTreasureMap').textContent = en ? '✦ Save adventure map' : '✦ احفظ خريطة المغامرة';
+  labelWithIcon('#localGuideDashboard','compass',en ? 'Local Guide' : 'الدليل المحلي');
+  labelWithIcon('#intelligenceDashboard','chart',en ? 'Trip intelligence' : 'ذكاء الرحلة');
+  labelWithIcon('#exportDashboard','download',en ? 'Export trip' : 'تصدير الرحلة');
+  labelWithIcon('#installApp','download',en ? 'Install app' : 'تثبيت التطبيق');
+  labelWithIcon('#exportTreasureMap','fileDown',en ? 'Save adventure map' : 'احفظ خريطة المغامرة',15);
   $('.it-head h3').textContent = t('itinerary');
   $('#addStop').textContent = t('addStop');
   $('.budget .cardtitle h3').textContent = t('budget');
@@ -634,9 +637,10 @@ const desktopViews=['home','trips','explore','saved','budget','organizer'];
 const mobileViews=['home','explore','create','saved','settings'];
 document.querySelectorAll('.railnav .iconbtn').forEach((button,i)=>{button.dataset.view=desktopViews[i]||'home';button.addEventListener('click',()=>showView(button.dataset.view));});
 document.querySelectorAll('.mobilemenu button').forEach((button,i)=>{button.dataset.view=mobileViews[i]||'home';button.addEventListener('click',()=>showView(button.dataset.view));});
-const assistantNav=document.createElement('button');assistantNav.className='iconbtn';assistantNav.title='مساعد الرحلة';assistantNav.textContent='✧';assistantNav.dataset.view='assistant';assistantNav.addEventListener('click',()=>showView('assistant'));document.querySelector('.railnav').append(assistantNav);
-const localGuideNav=document.createElement('button');localGuideNav.className='iconbtn';localGuideNav.title='الدليل المحلي';localGuideNav.setAttribute('aria-label','الدليل المحلي');localGuideNav.textContent='🧭';localGuideNav.dataset.view='localGuide';localGuideNav.addEventListener('click',()=>showView('localGuide'));document.querySelector('.railnav').append(localGuideNav);
-const intelligenceNav=document.createElement('button');intelligenceNav.className='iconbtn';intelligenceNav.title='ذكاء الرحلة';intelligenceNav.setAttribute('aria-label','ذكاء الرحلة');intelligenceNav.textContent='✦';intelligenceNav.dataset.view='intelligence';intelligenceNav.addEventListener('click',()=>showView('intelligence'));document.querySelector('.railnav').append(intelligenceNav);
-const exportNav=document.createElement('button');exportNav.className='iconbtn';exportNav.title='تصدير واستيراد الرحلة';exportNav.setAttribute('aria-label','تصدير واستيراد الرحلة');exportNav.textContent='⇩';exportNav.dataset.view='export';exportNav.addEventListener('click',()=>showView('export'));document.querySelector('.railnav').append(exportNav);
+const addRailNavigation=(view,label,iconName)=>{const button=document.createElement('button');button.className='iconbtn';button.title=label;button.setAttribute('aria-label',label);button.innerHTML=icon(iconName,{size:21});button.dataset.view=view;button.addEventListener('click',()=>showView(view));document.querySelector('.railnav').append(button);};
+addRailNavigation('assistant','مساعد الرحلة','sparkles');
+addRailNavigation('localGuide','الدليل المحلي','compass');
+addRailNavigation('intelligence','ذكاء الرحلة','chart');
+addRailNavigation('export','تصدير واستيراد الرحلة','download');
 document.documentElement.dataset.theme = state.preferences.theme || 'system';
 translate();
