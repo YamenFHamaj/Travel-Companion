@@ -11,6 +11,7 @@
 - **Export boundary:** `js/export/trip-export-service.js` creates a versioned JSON backup, CSV views, and a print document without depending on the DOM. The UI only owns download, file-picker and confirmation behavior.
 - **Offline shell:** `manifest.json` and `service-worker.js` cache the first-party application shell after an online visit. Third-party map embeds are intentionally not cached.
 - **Budget domain:** `js/budget/budget-service.js` owns schema migration, category and expense calculations, daily allocations, reserve handling, manual currency conversion, forecasts, and deterministic alerts. Rendering code never computes budget figures itself.
+- **Estimate boundary:** `js/budget/budget-estimator.js` builds a versioned, provider-neutral request from itinerary data. It uses `window.TRAVEL_COMPANION_BUDGET_ENDPOINT` only when a future backend supplies it; browser code contains no Google or AI credentials.
 
 ## Current data flow
 
@@ -37,3 +38,4 @@ Offline access is best-effort browser caching: the first visit and service-worke
 - Currency conversion is only used when the traveler enters a manual rate; no live rates are claimed.
 - Payer, participants, and split metadata are retained in the expense schema, but an automatic settlement screen is not yet included.
 - Optimization alerts identify data-backed budget pressure. They do not invent discounted activities, external prices, or automatic itinerary changes.
+- The itinerary estimate button falls back to a local data-gap preview until the backend endpoint is configured. It never invents Google prices or converts an estimate into an actual payment.
