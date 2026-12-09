@@ -15,12 +15,13 @@ import { applyIcon, icon } from './js/ui/icons.js';
 import { PRICING_PACKAGES } from './js/monetization/pricing-config.js';
 import { activateTripWithPass, migrateTripEntitlement, migrateWallet, purchaseDemo, walletSummary } from './js/monetization/trip-pass-service.js';
 
-const APP_VERSION = '1.19.2';
+const APP_VERSION = '1.19.3';
 const itineraryManager = new ItineraryManager();
 
 // Front end prototype data is kept in the browser. Replace this store with API calls later.
 const STORAGE_KEY = 'travel-companion.prototype.v1';
 const FIRST_RUN_BACKUP_KEY = `${STORAGE_KEY}.first-run-backup`;
+const FRESH_START_RELEASE = '1.19.3';
 const seedStops = [
   { time: '09:00', name: 'ساحة الجمهورية', detail: 'يريفان · قلب المدينة', length: 'ساعة ونصف', icon: '⛲', travelFromPrevious: 'بداية اليوم' },
   { time: '11:00', name: 'سوق فيرنيستاج', detail: 'يريفان · حرف ومقتنيات محلية', length: 'ساعة', icon: '🧿', travelFromPrevious: '٨ دقائق مشيًا' },
@@ -74,8 +75,12 @@ const translations = {
 };
 const tripRepository = new TripRepository({key:STORAGE_KEY});
 let state = tripRepository.load();
+if (state && state.freshStartRelease !== FRESH_START_RELEASE) {
+  localStorage.setItem(FIRST_RUN_BACKUP_KEY, JSON.stringify(state));
+  state = null;
+}
 if (!state || !Array.isArray(state.trips) || !state.trips.length) {
-  state = { language: 'ar', activeTrip: 0, firstRun: true, profile: {name:'', nationality:''}, preferences: {theme:'system'}, trips: [{ id:'new-trip-draft', name:'', country:'', destinations:[], currency:'USD', days:1, travelers:{adults:1,children:0,infants:0,women:0,men:0}, budget:0, spent:0, stops:{}, saved:[], checklist:[], checkedItems:[], notes:'', chat:[], bookings:[], documents:[], expenses:[], interests:[] }] };
+  state = { freshStartRelease:FRESH_START_RELEASE, language: 'ar', activeTrip: 0, firstRun: true, profile: {name:'', nationality:''}, preferences: {theme:'system'}, trips: [{ id:'new-trip-draft', name:'', country:'', destinations:[], currency:'USD', days:1, travelers:{adults:1,children:0,infants:0,women:0,men:0}, budget:0, spent:0, stops:{}, saved:[], checklist:[], checkedItems:[], notes:'', chat:[], bookings:[], documents:[], expenses:[], interests:[] }] };
 }
 state.profile ||= {name:'يامن', nationality:'', weatherPreferences:[], dietaryPreferences:[], transportPreferences:[], tripTypes:[], emergencyPhone:'', emergencyEmail:'', emergencyMessage:'', timeFormat:'24'}; state.profile.weatherPreferences ||= state.profile.weatherPreference ? [state.profile.weatherPreference] : []; state.profile.dietaryPreferences ||= []; state.profile.transportPreferences ||= []; state.profile.tripTypes ||= []; state.profile.emergencyPhone ||= ''; state.profile.emergencyEmail ||= ''; state.profile.emergencyMessage ||= ''; state.profile.timeFormat ||= '24'; delete state.profile.weatherPreference; state.preferences ||= {theme:'system'};
 state.localGuide ||= {destination:'yerevan',bookmarks:[]}; state.localGuide.bookmarks ||= [];

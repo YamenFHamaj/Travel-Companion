@@ -1,4 +1,4 @@
-const CACHE_NAME = 'travel-companion-v1.19.1';
+const CACHE_NAME = 'travel-companion-v1.19.3';
 const APP_SHELL = [
   './', './index.html', './app.js', './auth.js', './auth.css', './manifest.json', './assets/icons/app-icon.svg',
   './js/local-guide.js', './js/geographic/demo-geographic-map-provider.js', './js/itinerary/itinerary-controller.js',
