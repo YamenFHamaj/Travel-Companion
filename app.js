@@ -115,6 +115,49 @@ const treasureMapExporter = new TreasureMapExporter();
 let selectedDay = 0, activeMapDestination = 0, activeMapStop = null, exportTripIndex = state.activeTrip;
 const $ = (selector) => document.querySelector(selector);
 const save = () => tripRepository.save(state);
+const AUTH_STORAGE_KEY = 'travel-companion.auth';
+const countryCodes = {Syria:'SY','سوريا':'SY','United Arab Emirates':'AE','الإمارات':'AE','Saudi Arabia':'SA','السعودية':'SA',Jordan:'JO','الأردن':'JO',Lebanon:'LB','لبنان':'LB',Egypt:'EG','مصر':'EG',Iraq:'IQ','العراق':'IQ',Palestine:'PS','فلسطين':'PS',Armenia:'AM','أرمينيا':'AM'};
+const countryCode = value => countryCodes[value] || 'AE';
+const countryLabel = code => ({SY:state.language==='ar'?'سوريا':'Syria',AE:state.language==='ar'?'الإمارات':'United Arab Emirates',SA:state.language==='ar'?'السعودية':'Saudi Arabia',JO:state.language==='ar'?'الأردن':'Jordan',LB:state.language==='ar'?'لبنان':'Lebanon',EG:state.language==='ar'?'مصر':'Egypt',IQ:state.language==='ar'?'العراق':'Iraq',PS:state.language==='ar'?'فلسطين':'Palestine',AM:state.language==='ar'?'أرمينيا':'Armenia'})[String(code || '').toUpperCase()] || code || '';
+const authSession = () => { try { return JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) || 'null'); } catch { return null; } };
+const apiRequest = async (path, options = {}) => {
+  const session = authSession();
+  if (!session?.accessToken) throw new Error('AUTH_REQUIRED');
+  const response = await fetch(`/api/v1/${path}`, { ...options, headers: {'Content-Type':'application/json', Authorization:`Bearer ${session.accessToken}`, ...(options.headers || {})} });
+  if (!response.ok) throw new Error(`API_${response.status}`);
+  return response.status === 204 ? null : response.json();
+};
+const applyApiProfile = profile => {
+  if (!profile) return;
+  state.profile = {...state.profile,
+    name:[profile.firstName,profile.lastName].filter(Boolean).join(' ').trim(),
+    nationality:countryLabel(profile.nationalityCode), timeFormat:profile.timeFormat || '24',
+    weatherPreferences:profile.weatherPreferences || [], dietaryPreferences:profile.dietaryPreferences || [],
+    transportPreferences:profile.transportPreferences || [], tripTypes:profile.tripTypes || [],
+    emergencyPhone:profile.emergencyWhatsApp || '', emergencyEmail:profile.emergencyEmail || '',
+    emergencyMessage:profile.emergencyMessageTemplate || '',
+    apiProfile:{id:profile.id,countryOfResidenceCode:profile.countryOfResidenceCode,preferredLanguage:profile.preferredLanguage,preferredCurrency:profile.preferredCurrency,marketingConsent:profile.marketingConsent,travelInterests:profile.travelInterests || [],preferredDestinations:profile.preferredDestinations || []}
+  };
+  save();
+};
+const syncProfileFromApi = async (profileId = authSession()?.user?.profileId) => {
+  if (!profileId) return false;
+  try { const [profile, options] = await Promise.all([apiRequest(`profiles/${profileId}`), apiRequest('profiles/options')]); applyApiProfile(profile); state.profile.apiProfile.options = options; save(); translate(); return true; }
+  catch { return false; }
+};
+const profilePayload = profile => {
+  const names = String(profile.name || '').trim().split(/\s+/); const firstName = names.shift() || 'Traveler'; const lastName = names.join(' ') || 'Companion';
+  const meta = profile.apiProfile || {};
+  return {firstName,lastName,countryOfResidenceCode:meta.countryOfResidenceCode || countryCode(profile.nationality),nationalityCode:countryCode(profile.nationality),preferredLanguage:meta.preferredLanguage || (state.language === 'ar' ? 'ar' : 'en'),preferredCurrency:meta.preferredCurrency || trip()?.currency || 'USD',timeFormat:profile.timeFormat || '24',marketingConsent:Boolean(meta.marketingConsent),emergencyWhatsApp:profile.emergencyPhone || null,emergencyEmail:profile.emergencyEmail || null,emergencyMessageTemplate:profile.emergencyMessage || null,travelInterests:meta.travelInterests || [],weatherPreferences:profile.weatherPreferences || [],dietaryPreferences:profile.dietaryPreferences || [],transportPreferences:profile.transportPreferences || [],tripTypes:profile.tripTypes || [],preferredDestinations:meta.preferredDestinations || []};
+};
+const syncProfileToApi = async () => {
+  const profileId = authSession()?.user?.profileId || state.profile.apiProfile?.id;
+  if (!profileId) return false;
+  const updated = await apiRequest(`profiles/${profileId}`, {method:'PUT',body:JSON.stringify(profilePayload(state.profile))});
+  applyApiProfile(updated); return true;
+};
+window.addEventListener('travel-authenticated', event => { void syncProfileFromApi(event.detail?.user?.profileId); });
+if (authSession()?.user?.profileId) void syncProfileFromApi();
 let deferredInstallPrompt = null;
 function updateConnectionStatus() {
   const online = navigator.onLine;
@@ -519,6 +562,7 @@ function showView(view) {
     const timeFormatCard = `<section class="feature-card"><div class="step-label">04</div><h3>${copy?'نظام الساعة':'Time format'}</h3><label>${copy?'كيف تريد عرض أوقات البرنامج؟':'How should itinerary times appear?'}<select id="timeFormat"><option value="24" ${state.profile.timeFormat==='24'?'selected':''}>${copy?'24 ساعة — 13:30':'24 hour — 13:30'}</option><option value="12" ${state.profile.timeFormat==='12'?'selected':''}>${copy?'12 ساعة — 1:30 م':'12 hour — 1:30 PM'}</option></select></label><p class="form-help">${copy?'يُطبّق على أوقات برنامج الرحلة فقط.':'Applies to itinerary times only.'}</p></section>`;
     const extraPreferences = `${timeFormatCard}<section class="feature-card"><div class="step-label">05</div><h3>${copy?'تفضيلات الأكل':'Food preferences'}</h3><p class="form-help">${copy?'اختياري — اختر ما يناسبك.':'Optional — choose what suits you.'}</p>${preferenceChips('dietaryPreference', dietaryOptions, state.profile.dietaryPreferences)}<p class="form-help">${copy?'تساعدنا في اقتراح المطاعم المناسبة.':'Helps us suggest suitable restaurants.'}</p></section><section class="feature-card"><div class="step-label">06</div><h3>${copy?'طريقة المواصلات':'Getting around'}</h3><p class="form-help">${copy?'اختياري — اختر وسائل التنقل التي تفضّلها.':'Optional — choose your preferred ways to travel.'}</p>${preferenceChips('transportPreference', transportOptions, state.profile.transportPreferences)}<p class="form-help">${copy?'تؤثر لاحقًا على اقتراحات البرنامج والتنقل.':'Will shape future itinerary and transit suggestions.'}</p></section><section class="feature-card"><div class="step-label">07</div><h3>${copy?'نوع الرحلات المفضّل':'Favorite trip styles'}</h3><p class="form-help">${copy?'اختياري — اختر أكثر من نوع.':'Optional — choose more than one style.'}</p>${preferenceChips('tripType', tripTypeOptions, state.profile.tripTypes)}<p class="form-help">${copy?'يساعد لاحقًا في تخصيص المدن والأنشطة المقترحة.':'Helps personalize future cities and activities.'}</p></section><section class="feature-card emergency-card"><div class="step-label">08</div><h3>${copy?'جهة اتصال للطوارئ':'Emergency contact'}</h3><label>${copy?'رقم واتساب للطوارئ':'Emergency WhatsApp number'}<input id="emergencyPhone" type="tel" inputmode="tel" value="${escapeHtml(state.profile.emergencyPhone)}" placeholder="+971 50 000 0000"></label><p class="form-help">${copy?'أدخل الرقم مع رمز البلد، مثال: +971.':'Enter the number with country code, for example: +971.'}</p><label>${copy?'إيميل الطوارئ (اختياري)':'Emergency email (optional)'}<input id="emergencyEmail" type="email" value="${escapeHtml(state.profile.emergencyEmail)}" placeholder="contact@example.com"></label><label>${copy?'نص رسالة الطوارئ الجاهز':'Prepared emergency message'}<textarea id="emergencyMessage" rows="6">${escapeHtml(emergencyMessage)}</textarea></label>${emergencyActions}</section>`;
     body = body.replace('<div class="form-actions">', `${extraPreferences}<div class="form-actions">`);
+    if (authSession()?.accessToken) body += `<div class="form-actions"><button type="button" class="feature-action" id="signOut">${copy?'تسجيل الخروج':'Sign out'}</button></div>`;
   } else if (view === 'bookings') {
     body = `<div class="feature-grid"><article class="feature-card"><h3>${copy?'حجوزات الرحلة':'Trip bookings'}</h3>${tripData().bookings.length ? tripData().bookings.map((b,i)=>`<div class="feature-row"><span>${b.icon}　<strong>${escapeHtml(b.name)}</strong><br><small>${escapeHtml(b.type)} · ${escapeHtml(b.date)}</small></span><button class="feature-action" data-remove-booking="${i}">${copy?'حذف':'Remove'}</button></div>`).join('') : `<p>${copy?'لا توجد حجوزات مضافة.':'No bookings added yet.'}</p>`}<div class="feature-form"><input id="bookingName" placeholder="${copy?'اسم الحجز':'Booking name'}"><button id="addBooking">＋</button></div></article><article class="feature-card"><h3>${copy?'وثائق الرحلة':'Travel documents'}</h3>${tripData().documents.map((d,i)=>`<div class="feature-row"><span>📄　${escapeHtml(d.name)}<br><small>${escapeHtml(d.type)}</small></span><button class="feature-action" data-remove-document="${i}">${copy?'حذف':'Remove'}</button></div>`).join('')}<div class="feature-form"><input id="documentName" placeholder="${copy?'مثال: تذكرة الطيران.pdf':'Example: flight-ticket.pdf'}"><button id="addDocument">＋</button></div><small>${copy?'يحفظ النموذج اسم الوثيقة فقط.':'Prototype saves document names only.'}</small></article></div>`;
   } else if (view === 'settings') {
@@ -571,7 +615,8 @@ function wireFeatureActions() {
     const review = $('#aiReview'); review.textContent = copy ? 'المساعد ملأ البيانات المبدئية. عدّل أي حقل إن أردت، ثم اضغط «موافق وأنشئ الرحلة».' : 'AI filled a starter plan. Edit any field if needed, then approve and create the trip.'; review.hidden = false;
     $('#createTripSubmit').textContent = copy ? 'موافق وأنشئ الرحلة' : 'Approve & create trip';
   });
-  $('#profileForm')?.addEventListener('submit', event => { event.preventDefault(); const name=$('#profileName').value.trim(), nationality=$('#profileNationality').value, timeFormat=$('#timeFormat').value, weatherPreferences=[...document.querySelectorAll('input[name="weatherPreference"]:checked')].map(input=>input.value), dietaryPreferences=[...document.querySelectorAll('input[name="dietaryPreference"]:checked')].map(input=>input.value), transportPreferences=[...document.querySelectorAll('input[name="transportPreference"]:checked')].map(input=>input.value), tripTypes=[...document.querySelectorAll('input[name="tripType"]:checked')].map(input=>input.value), emergencyPhone=$('#emergencyPhone').value.trim(), emergencyEmail=$('#emergencyEmail').value.trim(), emergencyMessage=$('#emergencyMessage').value.trim(); const error=$('#profileError'); if(!name || !nationality){error.textContent=state.language==='ar'?'أدخل الاسم واختر الجنسية.':'Enter your name and choose a nationality.';return;} state.profile={name,nationality,timeFormat,weatherPreferences,dietaryPreferences,transportPreferences,tripTypes,emergencyPhone,emergencyEmail,emergencyMessage};save();translate();showView('profile');showToast(state.language==='ar'?'تم حفظ ملفك الشخصي.':'Profile saved.'); });
+  $('#profileForm')?.addEventListener('submit', async event => { event.preventDefault(); const name=$('#profileName').value.trim(), nationality=$('#profileNationality').value, timeFormat=$('#timeFormat').value, weatherPreferences=[...document.querySelectorAll('input[name="weatherPreference"]:checked')].map(input=>input.value), dietaryPreferences=[...document.querySelectorAll('input[name="dietaryPreference"]:checked')].map(input=>input.value), transportPreferences=[...document.querySelectorAll('input[name="transportPreference"]:checked')].map(input=>input.value), tripTypes=[...document.querySelectorAll('input[name="tripType"]:checked')].map(input=>input.value), emergencyPhone=$('#emergencyPhone').value.trim(), emergencyEmail=$('#emergencyEmail').value.trim(), emergencyMessage=$('#emergencyMessage').value.trim(); const error=$('#profileError'); if(!name || !nationality){error.textContent=state.language==='ar'?'أدخل الاسم واختر الجنسية.':'Enter your name and choose a nationality.';return;} state.profile={...state.profile,name,nationality,timeFormat,weatherPreferences,dietaryPreferences,transportPreferences,tripTypes,emergencyPhone,emergencyEmail,emergencyMessage};save(); try { const synced=await syncProfileToApi(); translate();showView('profile');showToast(synced?(state.language==='ar'?'تم حفظ الملف ومزامنته.':'Profile saved and synced.'): (state.language==='ar'?'تم الحفظ على هذا الجهاز. سجّل الدخول للمزامنة.':'Saved on this device. Sign in to sync.')); } catch { translate();showView('profile');showToast(state.language==='ar'?'تم الحفظ محليًا؛ تعذرت المزامنة الآن.':'Saved locally; sync is currently unavailable.'); } });
+  $('#signOut')?.addEventListener('click', () => window.travelCompanionAuth?.logout());
   const openEmergencyMail = (message) => { const subject = state.language==='ar'?'رسالة طوارئ من Travel Companion':'Emergency message from Travel Companion'; window.location.href = `mailto:${encodeURIComponent(state.profile.emergencyEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}`; };
   const openEmergencyWhatsApp = (message) => { const number = state.profile.emergencyPhone.replace(/\D/g, ''); if (!number) return; window.location.href = `https://wa.me/${number}?text=${encodeURIComponent(message)}`; };
   $('#openPreparedEmergencyEmail')?.addEventListener('click', () => openEmergencyMail($('#emergencyMessage').value.trim() || defaultEmergencyMessage()));
