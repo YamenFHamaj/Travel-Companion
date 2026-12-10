@@ -15,7 +15,7 @@ import { applyIcon, icon } from './js/ui/icons.js';
 import { PRICING_PACKAGES } from './js/monetization/pricing-config.js';
 import { activateTripWithPass, migrateTripEntitlement, migrateWallet, purchaseDemo, walletSummary } from './js/monetization/trip-pass-service.js';
 
-const APP_VERSION = '1.19.7';
+const APP_VERSION = '1.19.8';
 const itineraryManager = new ItineraryManager();
 
 // Front end prototype data is kept in the browser. Replace this store with API calls later.
@@ -399,8 +399,16 @@ function translate() {
   $('.tip .cardtitle h3').textContent = t('tip');
   $('.stats .pill:nth-child(1)').textContent = `📍　${tripData().saved.length} ${t('saved')}`;
   $('.stats .pill:nth-child(2)').textContent = `☀️　${state.profile.weatherPreferences.length ? state.profile.weatherPreferences.join(' · ') : t('weather')}`;
-  $('.crumb').innerHTML = `${en ? 'Workspace　/　My trips　/　' : 'مساحة العمل　/　رحلاتي　/　'}<select id="topTripSelect" class="crumb-trip" aria-label="${en ? 'Current trip' : 'الرحلة الحالية'}">${state.trips.map((item,index)=>`<option value="${index}" ${index===state.activeTrip?'selected':''}>${escapeHtml(item.name)}</option>`).join('')}</select>`;
-  $('#topTripSelect').addEventListener('change', event => activateTrip(Number(event.target.value)));
+  $('.crumb').textContent = en ? 'Workspace / My trips' : 'مساحة العمل / رحلاتي';
+  $('.trip-switcher-label').textContent = en ? 'Current trip' : 'الرحلة الحالية';
+  const topTripSelect = $('#topTripSelect');
+  topTripSelect.setAttribute('aria-label', en ? 'Current trip' : 'الرحلة الحالية');
+  topTripSelect.innerHTML = state.trips.map((item,index) => {
+    const title = item.name?.trim() || (en ? 'Untitled trip' : 'رحلة بلا اسم');
+    const destination = destinationNames(item) || item.country;
+    return `<option value="${index}" ${index === state.activeTrip ? 'selected' : ''}>${escapeHtml(destination ? `${title} · ${destination}` : title)}</option>`;
+  }).join('');
+  topTripSelect.onchange = event => activateTrip(Number(event.target.value));
   $('#tripTitle').textContent = trip().name;
   $('#tripMeta').textContent = `${destinationNames()} · ${trip().days} ${en ? 'days' : 'أيام'} · ${travelerTotal()} ${en ? 'travelers' : 'مسافرين'}`;
   renderRouteMap();
