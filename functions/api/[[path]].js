@@ -8,10 +8,9 @@ export async function onRequest(context) {
     ? context.params.path.join('/')
     : (context.params.path || '');
   const incoming = new URL(context.request.url);
-  // The Pages route already consumes the leading /api segment.  Keep the
-  // remaining path unchanged so /api/v1/... reaches the API's /api/v1/...
-  // endpoint (rather than the invalid /api/api/v1/... path).
-  const target = new URL(`${origin}/${path}`);
+  // Pages removes the /api mount path before supplying context.params.path.
+  // Restore it so /api/v1/... reaches the backend's /api/v1/... endpoint.
+  const target = new URL(`${origin}/api/${path}`);
   target.search = incoming.search;
 
   const headers = new Headers(context.request.headers);
