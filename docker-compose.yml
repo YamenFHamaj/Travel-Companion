@@ -1,0 +1,47 @@
+services:
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    ports:
+      - "127.0.0.1:8082:80"
+    depends_on:
+      api:
+        condition: service_started
+
+  api:
+    build:
+      context: ./Travel-Companion-API
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__TravelCompanion: Host=postgres;Port=5432;Database=${POSTGRES_DB:-travel_companion};Username=${POSTGRES_USER:-travel_companion};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD before starting Docker Compose}
+      ConnectionStrings__Redis: redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-travel_companion}
+      POSTGRES_USER: ${POSTGRES_USER:-travel_companion}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD before starting Docker Compose}
+    volumes:
+      - travel-companion-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --save 60 1 --loglevel warning
+    volumes:
+      - travel-companion-redis:/data
+
+volumes:
+  travel-companion-postgres:
+  travel-companion-redis:

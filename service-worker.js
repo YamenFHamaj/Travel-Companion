@@ -1,4 +1,4 @@
-const CACHE_NAME = 'travel-companion-v1.19.8';
+const CACHE_NAME = 'travel-companion-v1.20.22';
 const APP_SHELL = [
   './', './index.html', './app.js', './auth.js', './auth.css', './manifest.json', './assets/icons/app-icon.svg',
   './js/local-guide.js', './js/geographic/demo-geographic-map-provider.js', './js/itinerary/itinerary-controller.js',
@@ -8,6 +8,7 @@ const APP_SHELL = [
   './js/services/trip-service.js', './js/export/trip-export-service.js', './js/ui/icons.js',
   './js/budget/budget-service.js', './js/budget/budget-estimator.js', './js/organizer/organizer-service.js',
   './js/monetization/pricing-config.js', './js/monetization/trip-pass-service.js'
+  , './js/i18n/i18n-core.js', './js/i18n/localization-api-client.js', './js/i18n/localization-cache.js', './js/i18n/bundled-resources.js', './js/i18n/language-manager.js', './js/i18n/locale-formatter.js'
 ];
 
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)).then(() => self.skipWaiting())));
@@ -16,8 +17,16 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  const isAppCode = request.mode === 'navigate' || request.destination === 'script' || request.destination === 'style';
+  if (isAppCode) {
+    event.respondWith(fetch(request).then(response => {
+      if (response.ok) caches.open(CACHE_NAME).then(cache => cache.put(request, response.clone()));
+      return response;
+    }).catch(() => caches.match(request).then(cached => cached || (request.mode === 'navigate' ? caches.match('./index.html') : undefined))));
+    return;
+  }
   event.respondWith(caches.match(request).then(cached => cached || fetch(request).then(response => {
-    if (response.ok && (request.destination === 'script' || request.destination === 'style' || request.destination === 'document' || request.destination === 'image')) caches.open(CACHE_NAME).then(cache => cache.put(request, response.clone()));
+    if (response.ok && request.destination === 'image') caches.open(CACHE_NAME).then(cache => cache.put(request, response.clone()));
     return response;
-  }).catch(() => request.mode === 'navigate' ? caches.match('./index.html') : cached)));
+  })));
 });
