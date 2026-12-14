@@ -20,13 +20,17 @@ self.addEventListener('fetch', event => {
   const isAppCode = request.mode === 'navigate' || request.destination === 'script' || request.destination === 'style';
   if (isAppCode) {
     event.respondWith(fetch(request).then(response => {
-      if (response.ok) caches.open(CACHE_NAME).then(cache => cache.put(request, response.clone()));
+      // Clone while the stream is still untouched. Deferring clone() until a
+      // cache callback races with the browser consuming the response body.
+      const cacheCopy = response.ok ? response.clone() : null;
+      if (cacheCopy) caches.open(CACHE_NAME).then(cache => cache.put(request, cacheCopy));
       return response;
     }).catch(() => caches.match(request).then(cached => cached || (request.mode === 'navigate' ? caches.match('./index.html') : undefined))));
     return;
   }
   event.respondWith(caches.match(request).then(cached => cached || fetch(request).then(response => {
-    if (response.ok && request.destination === 'image') caches.open(CACHE_NAME).then(cache => cache.put(request, response.clone()));
+    const cacheCopy = response.ok && request.destination === 'image' ? response.clone() : null;
+    if (cacheCopy) caches.open(CACHE_NAME).then(cache => cache.put(request, cacheCopy));
     return response;
   })));
 });
