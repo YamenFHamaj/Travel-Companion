@@ -162,6 +162,18 @@ const apiRequest = async (path, options = {}) => {
   return response.status === 204 ? null : response.json();
 };
 const publicApiRequest = async path => { const response=await fetch(`/api/v1/${path}`); if(!response.ok) throw new Error(`API_${response.status}`); return response.json(); };
+const isAdminSession = () => ['Admin','SuperAdmin'].includes(authSession()?.user?.role);
+const adminDashboardHtml = (copy, overview, workers, jobs, countries) => {
+  const stat = (label,value) => `<article class="feature-card"><small>${label}</small><h3>${value}</h3></article>`;
+  const formatDate = value => value ? new Intl.DateTimeFormat(copy?'ar':'en',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value)) : '—';
+  return `<section class="feature-grid admin-kpis">${stat(copy?'الدول المدعومة':'Supported countries',overview.totalCountries)}${stat(copy?'دلائل حديثة':'Fresh guides',overview.countriesWithGuide - overview.outdatedGuides)}${stat(copy?'عمليات اليوم':'Jobs today',overview.totalJobsToday)}${stat(copy?'نجاح اليوم':'Success rate',`${overview.successRate}%`)}${stat(copy?'عمّال نشطون':'Active workers',overview.activeWorkers)}</section><section class="feature-grid"><article class="feature-card"><div class="cardtitle"><h3>${copy?'حالة العمّال':'Worker status'}</h3></div>${workers.length?workers.map(worker=>`<div class="feature-row"><span><strong>${escapeHtml(worker.name)}</strong><br><small>${escapeHtml(worker.status)} · ${escapeHtml(worker.lastActivity||'—')}</small></span><small>${formatDate(worker.lastHeartbeatAtUtc)}</small></div>`).join(''):`<p>${copy?'لا توجد نبضات مسجلة بعد.':'No heartbeat has been recorded yet.'}</p>`}</article><article class="feature-card"><div class="cardtitle"><h3>${copy?'آخر عمليات التحديث':'Recent refresh jobs'}</h3><small>${jobs.total} ${copy?'إجمالي':'total'}</small></div>${jobs.items.length?jobs.items.map(job=>`<div class="feature-row"><span><strong>${escapeHtml(job.jobType)}</strong><br><small>${escapeHtml(job.provider)} · ${escapeHtml(job.status)}${job.errorMessage?` · ${escapeHtml(job.errorMessage)}`:''}</small></span><small>${formatDate(job.createdAtUtc)}</small></div>`).join(''):`<p>${copy?'لا توجد عمليات بعد.':'No jobs yet.'}</p>`}</article></section><section class="feature-card"><div class="cardtitle"><h3>${copy?'تغطية بيانات الدول':'Country data coverage'}</h3><small>${countries.total} ${copy?'دولة':'countries'}</small></div>${countries.items.length?countries.items.map(country=>`<div class="feature-row"><span><strong>${countryFlag(country.code)} ${escapeHtml(country.name)}</strong><br><small>${escapeHtml(country.code)} · ${country.cityCount} ${copy?'مدينة':'cities'} · ${escapeHtml(country.freshness)}</small></span><small>${formatDate(country.guideUpdatedAtUtc)}</small></div>`).join(''):`<p>${copy?'لا توجد بيانات دول بعد.':'No countries yet.'}</p>`}</section>`;
+};
+async function loadAdminDashboard() {
+  const target = $('#adminDashboardContent'); if (!target || !isAdminSession()) return;
+  const copy = state.language === 'ar';
+  try { const [overview,workers,jobs,countries] = await Promise.all([apiRequest('admin/dashboard/overview'),apiRequest('admin/workers'),apiRequest('admin/jobs?pageSize=8'),apiRequest(`admin/countries?language=${copy?'ar':'en'}&pageSize=12`)]); if ($('#adminDashboardContent') === target) target.innerHTML = adminDashboardHtml(copy,overview,workers,jobs,countries); }
+  catch { if ($('#adminDashboardContent') === target) target.innerHTML = `<section class="feature-card"><h3>${copy?'تعذر تحميل لوحة الإدارة':'Could not load the admin dashboard'}</h3><p>${copy?'أعد تسجيل الدخول بعد منح الدور Admin، وتأكد من نشر الـAPI مع migration الجديد.':'Sign in again after receiving the Admin role and deploy the API with the new migration.'}</p></section>`; }
+}
 async function loadReferenceData() {
   try {
     const language=state.language==='ar'?'ar':'en';
@@ -240,7 +252,7 @@ const syncTripsFromApi = async () => {
     return true;
   } catch { return false; }
 };
-window.addEventListener('travel-authenticated', event => { void syncProfileFromApi(event.detail?.user?.profileId); void syncTripsFromApi(); });
+window.addEventListener('travel-authenticated', event => { void syncProfileFromApi(event.detail?.user?.profileId); void syncTripsFromApi(); syncAdminNavigation(); });
 window.addEventListener('travel-guest', () => { state.profile={...state.profile,name:'',apiProfile:null}; save(); translate(); });
 if (authSession()?.user?.profileId) { void syncProfileFromApi(); void syncTripsFromApi(); }
 let deferredInstallPrompt = null;
@@ -699,11 +711,13 @@ function showView(view) {
   document.querySelectorAll('[data-view]').forEach(button => button.classList.toggle('active', button.dataset.view === view));
   if (home) return;
   const copy = state.language === 'ar';
-  const titles = { trips: copy ? 'رحلاتي' : 'My trips', create: copy ? 'أنشئ رحلتك' : 'Create a trip', planner: copy ? 'مخطط الرحلة الذكي' : 'Smart trip planner', explore: copy ? 'اكتشف وجهتك' : 'Explore destinations', saved: copy ? 'أماكنك المحفوظة' : 'Saved places', budget: t('budget'), organizer: copy ? 'منظّم الرحلة' : 'Trip organizer', bookings: copy ? 'الحجوزات والوثائق' : 'Bookings & documents', suggestions: copy ? 'اقتراحات لرحلتك' : 'Suggestions for your trip', profile: copy ? 'ملفك الشخصي' : 'Your profile', assistant: copy ? 'مساعد الرحلة' : 'Trip assistant', localGuide: copy ? 'الدليل المحلي' : 'Local Travel Guide', intelligence: copy ? 'ذكاء الرحلة' : 'Trip Intelligence', export: copy ? 'تصدير واستيراد الرحلة' : 'Trip export & import', pricing: copy ? 'Premium وتصاريح الرحلات' : 'Premium & trip passes', settings: copy ? 'التفضيلات' : 'Preferences' };
+  const titles = { trips: copy ? 'رحلاتي' : 'My trips', create: copy ? 'أنشئ رحلتك' : 'Create a trip', planner: copy ? 'مخطط الرحلة الذكي' : 'Smart trip planner', explore: copy ? 'اكتشف وجهتك' : 'Explore destinations', saved: copy ? 'أماكنك المحفوظة' : 'Saved places', budget: t('budget'), organizer: copy ? 'منظّم الرحلة' : 'Trip organizer', bookings: copy ? 'الحجوزات والوثائق' : 'Bookings & documents', suggestions: copy ? 'اقتراحات لرحلتك' : 'Suggestions for your trip', profile: copy ? 'ملفك الشخصي' : 'Your profile', assistant: copy ? 'مساعد الرحلة' : 'Trip assistant', localGuide: copy ? 'الدليل المحلي' : 'Local Travel Guide', intelligence: copy ? 'ذكاء الرحلة' : 'Trip Intelligence', export: copy ? 'تصدير واستيراد الرحلة' : 'Trip export & import', pricing: copy ? 'Premium وتصاريح الرحلات' : 'Premium & trip passes', settings: copy ? 'التفضيلات' : 'Preferences', admin: copy ? 'إدارة البيانات المرجعية' : 'Reference data administration' };
   const descriptions = { trips: copy ? 'ابدأ رحلة جديدة أو افتح رحلة محفوظة.' : 'Start a new trip or open a saved trip.', create: copy ? 'أخبرنا عن رحلتك لنحضّر لك نقطة بداية.' : 'Tell us about the trip and we will prepare a starting point.', planner: copy ? 'اختَر اهتماماتك، ثم أنشئ خطة مبدئية قابلة للتعديل.' : 'Choose interests, then generate an editable starting plan.', explore: copy ? 'أفكار أولية تساعدك تبدأ تخطيطك.' : 'A few ideas to start planning.', saved: copy ? 'أماكن جمعتها لرحلتك.' : 'Places you have saved for this trip.', budget: copy ? 'نظرة على المبلغ المخطط والمصروف.' : 'A quick view of planned and spent costs.', organizer: copy ? 'قائمة تجهيزات وملاحظاتك.' : 'Your packing checklist and notes.', bookings: copy ? 'اجمع معلومات الحجز والوثائق في مكان واحد.' : 'Keep booking details and travel documents together.', suggestions: copy ? 'اقتراحات تجريبية مبنية على وجهتك واهتماماتك.' : 'Prototype suggestions based on your destination and interests.', profile: copy ? 'تُستخدم هذه البيانات لتخصيص الاقتراحات لاحقًا.' : 'These details can personalize future suggestions.', assistant: copy ? 'اسأل عن تنظيم اليوم أو اقتراح محطات.' : 'Ask for itinerary ideas and suggestions.', localGuide: copy ? 'معلومات محلية عملية لوجهتك قبل وأثناء الرحلة.' : 'Practical local information before and during your trip.', intelligence: copy ? 'تحليل قواعدي للوقت والتوازن والميزانية والتحضير.' : 'Rule-based analysis of timing, balance, budget, and preparation.', export: copy ? 'احفظ نسخة قابلة للنقل أو للطباعة من بيانات الرحلة الموجودة على هذا الجهاز.' : 'Save a portable or printable copy of trip data stored on this device.', settings: copy ? 'إعدادات التجربة المحفوظة على هذا الجهاز.' : 'Prototype preferences stored on this device.' };
-  const head = `<div class="feature-head"><div><h2>${titles[view]}</h2><p>${descriptions[view]}</p></div><button type="button" class="feature-back" data-back-home>${copy ? '← لوحة الرحلة' : '← Trip dashboard'}</button></div>`;
+  const head = `<div class="feature-head"><div><h2>${titles[view]}</h2><p>${descriptions[view] || (copy?'بيانات مباشرة من الـAPI، متاحة للمشرفين فقط.':'Live API data, available to administrators only.')}</p></div><button type="button" class="feature-back" data-back-home>${copy ? '← لوحة الرحلة' : '← Trip dashboard'}</button></div>`;
   let body = '';
-  if (view === 'pricing') {
+  if (view === 'admin') {
+    body = `<section id="adminDashboardContent" class="feature-card"><p>${copy?'جارٍ تحميل بيانات الإدارة…':'Loading administration data…'}</p></section>`;
+  } else if (view === 'pricing') {
     body = pricingHtml(copy);
   } else if (view === 'intelligence') {
     body = intelligenceHtml(copy);
@@ -777,6 +791,7 @@ function showView(view) {
     detailsGrid?.insertAdjacentHTML('afterbegin', `<label class="trip-start-date-field">${copy?'تاريخ البداية':'Start date'}<input id="newTripStartDate" data-field="startDate" type="date" min="${minDate}" value="${defaultDate}" required><small class="form-field-error" data-error="startDate"></small></label>`);
   }
   if (view === 'localGuide') wireLocalGuide({container:$('#featureView'),language:state.language,trip:trip(),profile:state.profile,guideState:state.localGuide,save,toast:showToast,refresh:()=>showView('localGuide')});
+  if (view === 'admin') void loadAdminDashboard();
   wireFeatureActions();
 }
 function wireFeatureActions() {
@@ -986,11 +1001,13 @@ const mobileViews=['home','explore','create','saved','settings'];
 document.querySelectorAll('.railnav .iconbtn').forEach((button,i)=>{button.dataset.view=desktopViews[i]||'home';button.addEventListener('click',()=>showView(button.dataset.view));});
 document.querySelectorAll('.mobilemenu button').forEach((button,i)=>{button.dataset.view=mobileViews[i]||'home';button.addEventListener('click',()=>showView(button.dataset.view));});
 const addRailNavigation=(view,label,iconName)=>{const button=document.createElement('button');button.className='iconbtn';button.title=label;button.setAttribute('aria-label',label);button.innerHTML=icon(iconName,{size:21});button.dataset.view=view;button.addEventListener('click',()=>showView(view));document.querySelector('.railnav').append(button);};
+const syncAdminNavigation=()=>{document.querySelector('[data-view="admin"]')?.remove();if(isAdminSession())addRailNavigation('admin',state.language==='ar'?'إدارة البيانات':'Data admin','clipboard');};
 addRailNavigation('assistant','مساعد الرحلة','sparkles');
 addRailNavigation('localGuide','الدليل المحلي','compass');
 addRailNavigation('intelligence','ذكاء الرحلة','chart');
 addRailNavigation('export','تصدير واستيراد الرحلة','download');
 addRailNavigation('pricing','Premium وتصاريح الرحلات','wallet');
+syncAdminNavigation();
 document.documentElement.dataset.theme = state.preferences.theme || 'system';
 translate();
 void loadReferenceData();
