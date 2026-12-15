@@ -28,6 +28,10 @@ The budget migration upgrades legacy `budget`, `spent`, and `expenses` fields in
 
 `js/services/itinerary-sync-service.js` keeps `trip.stops` in step with `GET/PUT /api/v1/trips/{id}/itinerary` for trips that have a `serverId` while the user is signed in. Every `save()` schedules a debounced (800 ms) whole-itinerary upload when the itinerary fingerprint changed; the request carries `expectedVersion`, and a `409` opens a dialog to load the server copy or overwrite it. localStorage remains the first write, so offline edits stay on the device (`itineraryDirty`) and are retried on the next save or when the browser comes back online. Stops planned before sync existed are uploaded once, the first time the trip loads while the server copy is empty. Stop fields the API does not model travel in `extras` unchanged. Local-only trips and imported copies (their `serverId` is cleared) never sync.
 
+## Smart starter plan
+
+The planner's "Generate" button calls `GET /api/v1/places` for each destination (signed-in users only) and hands the results to `js/intelligence/smart-plan-generator.js`, a pure module. It gives each city consecutive days in route order, builds each day around one of the city's best unused places and fills it with nearby ones, makes arrival, transfer and departure days lighter, slows the pace for families, and adds lunch and dinner stops near the previous place without naming restaurants. Cities without place data, and signed-out users, get the generic suggestions. The previous itinerary is kept on the undo stack. Day tabs use the same day-to-city allocation.
+
 ## Backend path
 
 Replace `LocalStorageAdapter` with an HTTP-backed adapter and retain the `TripRepository.load/save` contract. Domain modules do not depend on DOM or storage, so feasibility, scoring and replanning can move unchanged to a backend service if needed.

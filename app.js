@@ -6,6 +6,7 @@ import { analyzeTrip } from './js/intelligence/trip-analyzer.js';
 import { scoreTrip } from './js/intelligence/trip-scoring-engine.js';
 import { ItineraryManager } from './js/intelligence/itinerary-manager.js';
 import { generateReplanSuggestions, applyReplanSuggestion } from './js/intelligence/smart-replanning-engine.js';
+import { allocateDays, buildSmartPlan } from './js/intelligence/smart-plan-generator.js';
 import { TripRepository } from './js/repositories/trip-repository.js';
 import { ItinerarySyncService } from './js/services/itinerary-sync-service.js';
 import { createTripExport, expensesCsv, itineraryCsv, printableTripHtml, validateTripImport } from './js/export/trip-export-service.js';
@@ -446,6 +447,71 @@ function openModal({title, description='', descriptionHtml='', fields=[], submit
 }
 function confirmAction({title, description, onConfirm}) { openModal({title, description, fields:[], submitLabel:state.language==='ar'?'تأكيد':'Confirm', onSubmit:() => { onConfirm(); }, danger:true}); }
 const interests = [{id:'food',ar:'طعام',en:'Food'},{id:'culture',ar:'ثقافة',en:'Culture'},{id:'nature',ar:'طبيعة',en:'Nature'},{id:'shopping',ar:'تسوق',en:'Shopping'},{id:'nightlife',ar:'ليل',en:'Nightlife'},{id:'family',ar:'عائلات',en:'Family'}];
+/** The city a trip day belongs to: consecutive days per city in route order, matching the smart plan. */
+const destinationForDay = (day, destinations) => {
+  const {blocks} = allocateDays(trip().days, destinations);
+  return (blocks.find(block => day >= block.start && day < block.start + block.length) || blocks[blocks.length - 1])?.destination || destinations[0];
+};
+const placeKey = destination => `${String(destination.countryCode || '').toUpperCase()}|${String(destination.city || '').trim().toLowerCase()}`;
+/** Stored places for each destination city; a city that fails or is unknown simply gets generic stops. */
+async function fetchPlacesForRoute(route) {
+  const result = new Map();
+  if (!authSession()?.accessToken) return result;
+  await Promise.all(route.filter(destination => destination.countryCode && destination.city).map(async destination => {
+    try { result.set(placeKey(destination), await apiRequest(`places?countryCode=${encodeURIComponent(destination.countryCode)}&city=${encodeURIComponent(destination.city)}`)); }
+    catch (error) { console.warn('Places unavailable for', destination.city, error); }
+  }));
+  return result;
+}
+function requestSmartPlan(button) {
+  const hasStops = Object.values(trip()?.stops || {}).some(day => day?.length);
+  if (!hasStops) { void generateSmartPlan(button); return; }
+  const copy = state.language === 'ar';
+  confirmAction({title: copy ? 'استبدال البرنامج الحالي؟' : 'Replace the current itinerary?', description: copy ? 'ستحلّ الخطة الجديدة محل محطات كل الأيام. يمكنك التراجع من «ذكاء الرحلة».' : 'The new plan replaces the stops on every day. You can undo it from Trip intelligence.', onConfirm: () => { void generateSmartPlan(button); }});
+}
+async function generateSmartPlan(button) {
+  const copy = state.language === 'ar';
+  const tripId = trip()?.id;
+  const label = button?.textContent;
+  if (button) { button.disabled = true; button.textContent = copy ? '⏳ نجمع أبرز الأماكن…' : '⏳ Finding the best places…'; }
+  try {
+    const before = trip();
+    const destinations = before.destinations?.filter(destination => destination.city || destination.country) || [];
+    const route = destinations.length ? destinations : [{city: before.country, country: before.country}];
+    const placeData = await fetchPlacesForRoute(route);
+    // The trip object can be replaced while places load (sync, switching trips); write to the current one.
+    const current = state.trips.find(item => item.id === tripId);
+    if (!current) return;
+    const days = Math.max(1, Math.min(30, Number(current.days) || 1));
+    const {stops, summary} = buildSmartPlan({
+      days, destinations: route, interests: current.interests || [], travelers: current.travelers || {}, language: state.language,
+      placesFor: destination => placeData.get(placeKey(destination)) || null,
+      fallback: (destination, day) => prototypeStops({...current, country: destination.country || current.country, destinations: [destination]}).map((stop, index) => ({
+        ...stop,
+        detail: `${destination.city || destination.country} · ${copy ? `اليوم ${day + 1}` : `Day ${day + 1}`}`,
+        travelFromPrevious: index === 0 ? (copy ? 'بداية اليوم' : 'Start of day') : (copy ? 'تنقّل قابل للتعديل' : 'Editable transfer')
+      }))
+    });
+    itineraryManager.snapshot(current);
+    current.stops = stops;
+    resetItinerarySelection();
+    save();
+    if (current === trip()) { renderStops(); showView('home'); }
+    const real = summary.realPlaces;
+    const parts = [real
+      ? (copy ? `خطة لـ${days} أيام بـ${real} مكانًا حقيقيًا من ويكي بيانات، مرتبة حسب القرب.` : `${days}-day plan with ${real} real places from Wikidata, grouped by distance.`)
+      : (copy ? `خطة مبدئية لـ${days} أيام.` : `Starter plan for ${days} days.`)];
+    if (summary.fallbackCities.length) parts.push(copy ? `لا تتوفر بيانات أماكن لـ${summary.fallbackCities.join('، ')} بعد، فوضعنا اقتراحات عامة.` : `No place data yet for ${summary.fallbackCities.join(', ')}; generic suggestions were used.`);
+    if (!authSession()?.accessToken) parts.push(copy ? 'سجّل الدخول للحصول على أماكن حقيقية.' : 'Sign in to get real places.');
+    if (summary.skippedCities.length) parts.push(copy ? `الأيام لا تكفي لـ${summary.skippedCities.join('، ')}.` : `Not enough days for ${summary.skippedCities.join(', ')}.`);
+    showToast(parts.join(' '));
+  } catch (error) {
+    console.error('Smart plan failed', error);
+    showToast(copy ? 'تعذّر إنشاء الخطة؛ حاول مرة أخرى.' : 'Could not build the plan; please try again.');
+  } finally {
+    if (button?.isConnected) { button.disabled = false; button.textContent = label; }
+  }
+}
 function prototypeStops(current) {
   const destination = current.destinations?.[0]?.city || current.country || (state.language === 'ar' ? 'الوجهة' : 'your destination');
   const isYerevan = /يريفان|yerevan|armenia|أرمينيا/i.test(destination);
@@ -583,9 +649,8 @@ function renderDays() {
   const row = $('.days');
   const hasDestinations = Boolean(trip().destinations?.some(destination => destination.city || destination.country) || trip().country);
   if (!hasDestinations) { row.innerHTML = ''; return; }
-  const destinationCount = Math.max(1, trip().destinations?.length || 0);
   const destinations = trip().destinations?.length ? trip().destinations : [{city:trip().country || (state.language === 'ar' ? 'الوجهة' : 'Destination')}];
-  row.innerHTML = Array.from({ length: Math.min(trip().days, 14) }, (_, i) => { const destination = destinations[i % destinationCount]; const city = destination.city || destination.country; const dateLabel = formatTripDate(trip(), i, {day:'numeric',month:'short'}) || (state.language === 'ar' ? 'التاريخ غير محدد' : 'Date not set'); return `<button class="day ${i === selectedDay ? 'active' : ''}" data-day="${i}" data-map-destination="${i % destinationCount}"><b>${state.language === 'ar' ? `اليوم ${i + 1}` : `Day ${i + 1}`}</b><small>${escapeHtml(dateLabel)} · ${escapeHtml(city)}</small></button>`; }).join('');
+  row.innerHTML = Array.from({ length: Math.min(trip().days, 14) }, (_, i) => { const destination = destinationForDay(i, destinations); const city = destination.city || destination.country; const dateLabel = formatTripDate(trip(), i, {day:'numeric',month:'short'}) || (state.language === 'ar' ? 'التاريخ غير محدد' : 'Date not set'); return `<button class="day ${i === selectedDay ? 'active' : ''}" data-day="${i}" data-map-destination="${Math.max(0, destinations.indexOf(destination))}"><b>${state.language === 'ar' ? `اليوم ${i + 1}` : `Day ${i + 1}`}</b><small>${escapeHtml(dateLabel)} · ${escapeHtml(city)}</small></button>`; }).join('');
   row.querySelectorAll('.day').forEach(button => button.addEventListener('click', () => { selectItineraryDay(Number(button.dataset.day), Number(button.dataset.mapDestination)); focusMapDestination(Number(button.dataset.mapDestination), true); renderDays(); renderStops(); }));
 }
 function focusMapDestination(index, scrollToMap = false) { selectItineraryDestination(index); renderRouteMap(); const map = document.querySelector('.mapcard'); map?.classList.remove('map-focused'); requestAnimationFrame(() => map?.classList.add('map-focused')); if (scrollToMap) map?.scrollIntoView({behavior:'smooth',block:'center'}); }
@@ -643,8 +708,8 @@ function exportTreasureMapLegacy() {
   const destinations = trip().destinations?.length ? trip().destinations : [{city:trip().country || ''}];
   const width = 1200, height = Math.max(900, 330 + days.length * 245), footerY = height - 92;
   let dayRoutes = days.map(({day, stops}, dayIndex) => {
-    const city = destinations[day % destinations.length]?.city || trip().country;
-    const previousCity = dayIndex ? (destinations[days[dayIndex - 1].day % destinations.length]?.city || trip().country) : '';
+    const city = destinationForDay(day, destinations)?.city || trip().country;
+    const previousCity = dayIndex ? (destinationForDay(days[dayIndex - 1].day, destinations)?.city || trip().country) : '';
     const baseY = 250 + dayIndex * 225, routeWidth = 860, startX = 170;
     const positions = stops.map((stop, index) => ({x:startX + (stops.length === 1 ? routeWidth / 2 : index * routeWidth / (stops.length - 1)),y:baseY + (index % 2 ? 38 : -38)}));
     const cityDirection = previousCity ? (copy ? `من ${previousCity} إلى ${city} · ${stops[0].travelFromPrevious || 'وقت الانتقال قابل للتعديل'}` : `${previousCity} → ${city} · ${stops[0].travelFromPrevious || 'Transfer time editable'}`) : (copy ? `بداية الرحلة · ${city}` : `Trip start · ${city}`);
@@ -846,7 +911,7 @@ function showView(view) {
     const options = currencyOptions();
     body = `<form id="createTripForm" class="create-form" novalidate><section class="feature-card ai-brief"><div class="step-label">AI</div><h3>${copy?'احكِ للمساعد عن رحلتك':'Tell AI about your trip'}</h3><p>${copy?'مثال: بدي رحلة عائلية 7 أيام بين روما وفلورنسا بميزانية 2500 دولار.':'Example: A 7-day family trip between Rome and Florence with a $2500 budget.'}</p><textarea id="aiBrief" placeholder="${copy?'اكتب خطتك كما تحبها…':'Describe the trip in your own words…'}"></textarea><button type="button" class="primary" id="aiFillTrip">✨ ${copy?'حضّر لي الخطة':'Prepare my plan'}</button><div id="aiReview" class="ai-review" hidden></div></section><section class="feature-card"><div class="step-label">01</div><h3>${copy?'مسار الوجهات':'Destination route'}</h3><p class="form-help">${copy?'اختر الدولة أولًا، ثم اختر المدن التابعة لها.':'Choose a country first, then choose its cities.'}</p><div id="newTripDestinations" class="destinations-list">${destinationRowHtml('', '', false, true)}</div><div class="destination-actions"><button type="button" class="feature-action" id="addDestination">＋ ${copy?'مدينة في نفس الدولة':'City in same country'}</button><button type="button" class="feature-action" id="addCountryDestination">＋ ${copy?'دولة أخرى':'Another country'}</button><button type="button" class="feature-action" disabled title="${copy?'قريبًا':'Coming soon'}">✦ ${copy?'مدن سياحية مقترحة — قريبًا':'Suggested tourist cities — soon'}</button></div><small class="form-field-error" data-error="destinations"></small><label class="trip-name-field">${copy?'اسم الرحلة':'Trip name'}<input id="newTripName" data-field="name" placeholder="${copy?'سيُقترح بعد اختيار الوجهة':'Suggested after you choose destinations'}"><small class="form-field-error" data-error="name"></small></label></section><section class="feature-card"><div class="step-label">02</div><h3>${copy?'من المسافر؟':'Who is traveling?'}</h3><div class="traveler-grid"><label>${copy?'بالغون':'Adults'}<input id="newTripAdults" data-field="adults" type="number" min="1" max="20" value="1"><small class="form-field-error" data-error="adults"></small></label><label>${copy?'أطفال':'Children'}<input id="newTripChildren" data-field="children" type="number" min="0" max="20" value="0"><small class="form-field-error" data-error="children"></small></label><label>${copy?'رضع':'Infants'}<input id="newTripInfants" data-field="infants" type="number" min="0" max="10" value="0"><small class="form-field-error" data-error="infants"></small></label></div><p class="traveler-note">${copy?'تفاصيل البالغين تساعد النموذج على تحسين الاقتراحات، وهي اختيارية.':'Adult details help personalize prototype suggestions and are optional.'}</p><div class="form-split"><label>${copy?'نساء بالغات':'Adult women'}<input id="newTripWomen" data-field="gender" type="number" min="0" max="20" value="0"></label><label>${copy?'رجال بالغون':'Adult men'}<input id="newTripMen" data-field="gender" type="number" min="0" max="20" value="0"></label></div><small class="form-field-error" data-error="gender"></small></section><section class="feature-card trip-details-card"><div class="step-label">03</div><h3>${copy?'تفاصيل الرحلة':'Trip details'}</h3><div class="trip-details-grid"><label>${copy?'عدد الأيام':'Days'}<input id="newTripDays" data-field="days" type="number" min="1" max="30" value="5"><small class="form-field-error" data-error="days"></small></label><label>${copy?'العملة':'Currency'}<select id="newTripCurrency">${options}</select></label><label>${copy?'الميزانية':'Budget'}<input id="newTripBudget" data-field="budget" type="number" min="0" placeholder="1500"><small class="form-field-error" data-error="budget"></small></label></div><p class="form-help">${copy?'يمكنك تعديل الميزانية وإضافة المصروفات لاحقًا.':'You can edit the budget and add expenses later.'}</p></section><div class="form-actions"><button type="button" class="feature-action" data-cancel-create>${copy?'إلغاء':'Cancel'}</button><button class="primary" id="createTripSubmit" type="submit">${copy?'أنشئ خطتي':'Create my plan'} →</button></div><div id="createError" class="form-error" role="alert"></div></form>`;
   } else if (view === 'planner') {
-    body = `<div class="feature-card planner-card"><h3>${copy?'ما الذي يهمك في هذه الرحلة؟':'What matters on this trip?'}</h3><p>${copy?'اختَر ما يناسبك، وسينعكس الاختيار على اقتراح اليوم الأول.':'Choose your interests. They shape the suggested first day.'}</p><div class="interest-list">${interests.map(item=>`<button class="interest ${tripData().interests.includes(item.id)?'chosen':''}" data-interest="${item.id}" aria-pressed="${tripData().interests.includes(item.id)}">${copy?item.ar:item.en}</button>`).join('')}</div><button class="primary" data-generate-plan>${copy?'✨ أنشئ خطة مبدئية':'✨ Generate a starter plan'}</button></div><div class="feature-grid"><article class="feature-card"><small>${copy?'الوجهات':'Destinations'}</small><h3>${escapeHtml(destinationNames())}</h3></article><article class="feature-card"><small>${copy?'مدة الرحلة':'Trip length'}</small><h3>${trip().days} ${copy?'أيام':'days'}</h3></article><article class="feature-card"><small>${copy?'الميزانية':'Budget'}</small><h3>${formatMoney(trip().budget)}</h3></article></div>`;
+    body = `<div class="feature-card planner-card"><h3>${copy?'ما الذي يهمك في هذه الرحلة؟':'What matters on this trip?'}</h3><p>${copy?'اختر اهتماماتك، وسنبني لكل يوم برنامجًا من أبرز الأماكن الحقيقية في وجهتك، مرتبًا حسب القرب ومناسبًا لمن يسافر معك.':'Choose your interests and we build every day from real notable places at your destination, grouped by distance and paced for your group.'}</p><div class="interest-list">${interests.map(item=>`<button class="interest ${tripData().interests.includes(item.id)?'chosen':''}" data-interest="${item.id}" aria-pressed="${tripData().interests.includes(item.id)}">${copy?item.ar:item.en}</button>`).join('')}</div><button class="primary" data-generate-plan>${copy?'✨ أنشئ خطة مبدئية':'✨ Generate a starter plan'}</button></div><div class="feature-grid"><article class="feature-card"><small>${copy?'الوجهات':'Destinations'}</small><h3>${escapeHtml(destinationNames())}</h3></article><article class="feature-card"><small>${copy?'مدة الرحلة':'Trip length'}</small><h3>${trip().days} ${copy?'أيام':'days'}</h3></article><article class="feature-card"><small>${copy?'الميزانية':'Budget'}</small><h3>${formatMoney(trip().budget)}</h3></article></div>`;
   } else if (view === 'explore') {
     const places = prototypeStops(trip()).map(stop => [stop.icon, stop.name, stop.detail]);
     body = `<div class="feature-grid">${places.map(([icon,name,desc])=>`<article class="feature-card"><span>${icon}</span><h3>${name}</h3><p>${desc}</p><button class="feature-action" data-save-place="${escapeHtml(name)}">${copy?'♡　احفظ المكان':'♡　Save place'}</button></article>`).join('')}</div>`;
@@ -955,33 +1020,7 @@ function wireFeatureActions() {
   document.querySelectorAll('[data-adjust-budget]').forEach(button => button.addEventListener('click', () => { const reserve=Math.round(trip().budget*.15); showToast(state.language==='ar'?`احجز ${formatMoney(reserve)} كاحتياطي.`:`Keep ${formatMoney(reserve)} as a buffer.`); }));
   document.querySelectorAll('[data-bookings-view]').forEach(button => button.addEventListener('click', () => showView('bookings')));
   document.querySelectorAll('[data-interest]').forEach(button => button.addEventListener('click', () => { const value = button.dataset.interest; const selected = tripData().interests; const index = selected.indexOf(value); index === -1 ? selected.push(value) : selected.splice(index, 1); save(); showView('planner'); }));
-  document.querySelectorAll('[data-generate-plan]').forEach(button => button.addEventListener('click', () => {
-    const current = trip();
-    const days = Math.max(1, Math.min(30, Number(current.days) || 1));
-    const destinations = current.destinations?.filter(destination => destination.city || destination.country) || [];
-    const route = destinations.length ? destinations : [{city:current.country, country:current.country}];
-    const copy = state.language === 'ar';
-
-    current.stops = Object.fromEntries(Array.from({length:days}, (_, day) => {
-      const destination = route[day % route.length];
-      const dayTrip = {...current, country:destination.country || current.country, destinations:[destination]};
-      const dayLabel = copy ? `اليوم ${day + 1}` : `Day ${day + 1}`;
-      const dayStops = prototypeStops(dayTrip).map((stop, index) => ({
-        ...stop,
-        detail: `${destination.city || destination.country} · ${dayLabel}`,
-        travelFromPrevious: index === 0
-          ? (copy ? 'بداية اليوم' : 'Start of day')
-          : (copy ? 'تنقّل قابل للتعديل' : 'Editable transfer')
-      }));
-      return [day, dayStops];
-    }));
-
-    resetItinerarySelection();
-    save();
-    renderStops();
-    showToast(copy ? `تم إنشاء خطة مبدئية لجميع أيام الرحلة (${days}).` : `Starter plan created for all ${days} trip days.`);
-    showView('home');
-  }));
+  document.querySelectorAll('[data-generate-plan]').forEach(button => button.addEventListener('click', () => requestSmartPlan(button)));
   $('#addBooking')?.addEventListener('click', () => { const name = $('#bookingName').value.trim(); if (!name) return; tripData().bookings.push({type:state.language==='ar'?'حجز':'Booking',name,date:state.language==='ar'?'قيد التأكيد':'To confirm',icon:'✦'}); save(); showView('bookings'); });
   $('#addDocument')?.addEventListener('click', () => { const name = $('#documentName').value.trim(); if (!name) return; tripData().documents.push({name,type:name.includes('.') ? name.split('.').pop().toUpperCase() : 'DOC'}); save(); showView('bookings'); });
   document.querySelectorAll('[data-remove-booking]').forEach(button => button.addEventListener('click', () => { const index=Number(button.dataset.removeBooking); confirmAction({title:state.language==='ar'?'حذف الحجز؟':'Remove booking?',description:state.language==='ar'?'يمكنك إضافته مجددًا لاحقًا.':'You can add it again later.',onConfirm:()=>{tripData().bookings.splice(index,1);save();showView('bookings');}}); }));
