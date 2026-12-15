@@ -8,6 +8,31 @@ const copyFor = (ar, key, country) => ({
   before: ar ? `تحقق من متطلبات الدخول والتأشيرة والتحذيرات الرسمية الخاصة بـ ${country} وفق جنسيتك قبل السفر.` : `Verify entry requirements, visas, and official travel advisories for ${country} based on your nationality before travel.`
 })[key];
 
+// Generic placeholders the API returns until a provider supplies country-specific data.
+const PLACEHOLDERS = new Set(['Official language: verify before travel','Cash','Card: verify acceptance','Local transit: verify operator','Taxi / ride-hailing: verify availability']);
+const isPlaceholderList = list => !list?.length || list.every(item => PLACEHOLDERS.has(item));
+
+const languageNames = (guide, ar) => {
+  if (!guide.factsSource || !guide.languages?.length) return null;
+  if (!ar || !guide.languageCodes?.length) return guide.languages;
+  let display = null;
+  try { display = new Intl.DisplayNames(['ar'], {type:'language'}); } catch { return guide.languages; }
+  return guide.languageCodes.map((code, index) => {
+    try { const name = display.of(code); return name && name.toLowerCase() !== code.toLowerCase() ? name : guide.languages[index] || code; }
+    catch { return guide.languages[index] || code; }
+  });
+};
+
+const formatGuideDate = (value, ar) => { const date = value ? new Date(value) : null; return date && !Number.isNaN(date.getTime()) ? new Intl.DateTimeFormat(ar ? 'ar' : 'en', {dateStyle:'medium'}).format(date) : null; };
+
+const sourceNote = (guide, ar) => {
+  const general = ar ? 'بطاقات المال والتنقل والثقافة إرشادات عامة وليست بيانات خاصة بهذه الدولة.' : 'Money, transport and culture cards are general guidance, not country-specific data.';
+  if (!guide.factsSource) return `${ar ? 'لم تُستورد بيانات هذه الدولة بعد؛ المعروض إرشادات عامة.' : 'Country data has not been imported yet; general guidance is shown.'}`;
+  const updated = formatGuideDate(guide.factsUpdatedAtUtc, ar);
+  const facts = ar ? `اللغات الرسمية ورمز الاتصال: ${guide.factsSource}${updated ? `، آخر تحديث ${updated}` : ''}.` : `Official languages and calling code: ${guide.factsSource}${updated ? `, updated ${updated}` : ''}.`;
+  return `${facts} ${general}`;
+};
+
 const card = (id, icon, title, body, country) => `<article class="guide-section feature-card" data-guide-section="${id}"><div class="guide-card-head"><span class="guide-card-icon">${icon}</span><div><h3>${esc(title)}</h3><small>${esc(country)}</small></div></div><p>${esc(body)}</p></article>`;
 
 export function localGuideHtml({language='ar', destinations=[], guides=[], preferredCurrency='USD'}) {
@@ -19,11 +44,13 @@ export function localGuideHtml({language='ar', destinations=[], guides=[], prefe
     const country = item.country || item.city;
     const guide = guides.find(value => value.countryCode === item.countryCode) || {};
     const flag = item.countryCode ? String.fromCodePoint(...[...item.countryCode].map(letter => 127397 + letter.charCodeAt(0))) : '🌍';
-    const languages = guide.languages?.length ? guide.languages.join(' · ') : copyFor(ar,'language',country);
-    const payments = guide.paymentMethods?.length ? `${ar?'العملة المحلية':'Local currency'}: ${guide.currencyCode || preferredCurrency} · ${guide.paymentMethods.join(' · ')}` : copyFor(ar,'payment',country);
-    const transport = guide.transportModes?.length ? guide.transportModes.join(' · ') : copyFor(ar,'transport',country);
+    const officialLanguages = languageNames(guide, ar);
+    const calling = guide.callingCode ? `${ar?'رمز الاتصال الدولي':'Calling code'}: ${guide.callingCode}` : '';
+    const languages = officialLanguages ? [`${ar?'اللغات الرسمية':'Official languages'}: ${officialLanguages.join(ar?'، ':', ')}`, calling].filter(Boolean).join(' · ') : copyFor(ar,'language',country);
+    const payments = !isPlaceholderList(guide.paymentMethods) || (!ar && guide.paymentMethods?.length) ? `${ar?'العملة المحلية':'Local currency'}: ${guide.currencyCode || preferredCurrency} · ${guide.paymentMethods.join(' · ')}` : `${guide.currencyCode ? `${ar?'العملة المحلية':'Local currency'}: ${guide.currencyCode} · ` : ''}${copyFor(ar,'payment',country)}`;
+    const transport = !isPlaceholderList(guide.transportModes) || (!ar && guide.transportModes?.length) ? guide.transportModes.join(' · ') : copyFor(ar,'transport',country);
     const visa = guide.visaNote || copyFor(ar,'before',country);
-    return `<section class="local-guide-country" data-guide-country="${index}"><header class="guide-hero"><div><span class="guide-eyebrow">TRIP REFERENCE DATA</span><h2>${flag} ${esc(country)} · ${esc(item.city || country)}</h2><p>${ar?`معلومات عملية مرتبطة بوجهتك في ${esc(country)}.`:`Practical information for your destination in ${esc(country)}.`}</p></div></header><div class="guide-grid">${card(`payments-${index}`,'💳',ar?'المال والدفع':'Money & payments',payments,country)}${card(`language-${index}`,'💬',ar?'اللغة والتواصل':'Language & communication',languages,country)}${card(`culture-${index}`,'🤝',ar?'الثقافة والعادات':'Culture & customs',guide.culture || copyFor(ar,'culture',country),country)}${card(`transport-${index}`,'🚌',ar?'التنقل':'Transport',transport,country)}${card(`before-${index}`,'⚠️',ar?'متطلبات الدخول':'Entry requirements',visa,country)}</div><footer class="guide-sources"><b>${ar?'مصدر البيانات':'Data source'}</b><span>${ar?'البيانات المرجعية من API ويتم تحديثها دوريًا؛ تحقق من المصادر الحكومية قبل السفر.':'Reference data comes from the API and is refreshed periodically; verify government sources before travel.'}</span><span>${ar?'العملة المختارة للرحلة:':'Trip currency:'} ${esc(preferredCurrency)}</span></footer></section>`;
+    return `<section class="local-guide-country" data-guide-country="${index}"><header class="guide-hero"><div><span class="guide-eyebrow">TRIP REFERENCE DATA</span><h2>${flag} ${esc(country)} · ${esc(item.city || country)}</h2><p>${ar?`معلومات عملية مرتبطة بوجهتك في ${esc(country)}.`:`Practical information for your destination in ${esc(country)}.`}</p></div></header><div class="guide-grid">${card(`payments-${index}`,'💳',ar?'المال والدفع':'Money & payments',payments,country)}${card(`language-${index}`,'💬',ar?'اللغة والتواصل':'Language & communication',languages,country)}${card(`culture-${index}`,'🤝',ar?'الثقافة والعادات':'Culture & customs',guide.culture || copyFor(ar,'culture',country),country)}${card(`transport-${index}`,'🚌',ar?'التنقل':'Transport',transport,country)}${card(`before-${index}`,'⚠️',ar?'متطلبات الدخول':'Entry requirements',visa,country)}</div><footer class="guide-sources"><b>${ar?'مصدر البيانات':'Data source'}</b><span>${esc(sourceNote(guide, ar))} ${ar?'تحقق من المصادر الحكومية قبل السفر.':'Verify government sources before travel.'}</span><span>${ar?'العملة المختارة للرحلة:':'Trip currency:'} ${esc(preferredCurrency)}</span></footer></section>`;
   }).join('');
   return `<section class="local-guide"><header class="guide-hero"><div><span class="guide-eyebrow">LOCAL TRAVEL GUIDE</span><h2>${ar?'الدليل المحلي لرحلتك':'Your trip local guide'}</h2><p>${ar?'يعرض كل الدول الموجودة فعليًا في الرحلة الحالية.':'Shows every country actually included in the current trip.'}</p></div><label class="guide-destination-select">${ar?'الوجهات':'Destinations'}<select id="guideDestination">${options}</select></label></header>${sections}</section>`;
 }
