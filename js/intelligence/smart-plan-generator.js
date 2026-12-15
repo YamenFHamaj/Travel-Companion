@@ -208,7 +208,7 @@ function placeStop(place, {time, minutes, previous, cityName, language, afterArr
       : (language === 'ar' ? 'بداية اليوم' : 'Start of day'),
     placeSource: place.source || 'wikidata',
     placeId: place.externalId,
-    ...(place.googlePlaceId ? {googlePlaceId: place.googlePlaceId} : {}),
+    ...(place.osmKey ? {osmKey: place.osmKey} : {}),
     category: place.category
   };
 }

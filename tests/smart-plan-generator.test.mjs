@@ -81,9 +81,9 @@ test('uses Arabic names when known and English otherwise, with map queries and s
   assert.equal(stop.name, 'ماتناداران');
   assert.equal(stop.mapQuery, 'Place Q1, Yerevan');
   assert.equal(stop.placeSource, 'wikidata');
-  assert.equal(stop.googlePlaceId, undefined, 'no Google ID unless the server matched one');
-  const withGoogle = buildSmartPlan({days: 1, destinations: [{city: 'G'}], placesFor: () => ({...yerevan, places: [{...yerevan.places[0], googlePlaceId: 'ChIJ1'}]}), fallback}).stops[0];
-  assert.equal(withGoogle.find(item => item.placeId).googlePlaceId, 'ChIJ1');
+  assert.equal(stop.osmKey, undefined, 'no map element unless the server matched one');
+  const onMap = buildSmartPlan({days: 1, destinations: [{city: 'G'}], placesFor: () => ({...yerevan, places: [{...yerevan.places[0], osmKey: 'way/42'}]}), fallback}).stops[0];
+  assert.equal(onMap.find(item => item.placeId).osmKey, 'way/42');
   const english = buildSmartPlan({days: 2, destinations: [{city: 'Yerevan'}], placesFor, fallback, language: 'en'}).stops;
   assert.ok(Object.values(english).flat().some(item => item.name === 'Place Q1'));
 });
