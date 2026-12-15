@@ -17,7 +17,7 @@ import { activateTripWithPass, migrateTripEntitlement, migrateWallet, purchaseDe
 import { I18n } from './js/i18n/i18n-core.js';
 import { bundledResources } from './js/i18n/bundled-resources.js';
 
-const APP_VERSION = '1.19.8';
+const APP_VERSION = '1.20.23';
 export const i18n = new I18n({defaults:bundledResources});
 void i18n.initialize();
 const itineraryManager = new ItineraryManager();
@@ -163,6 +163,59 @@ const apiRequest = async (path, options = {}) => {
 };
 const publicApiRequest = async path => { const response=await fetch(`/api/v1/${path}`); if(!response.ok) throw new Error(`API_${response.status}`); return response.json(); };
 const isAdminSession = () => ['Admin','SuperAdmin'].includes(authSession()?.user?.role);
+let borderAssessment = null, borderAssessmentTripId = null;
+const borderAcknowledgements = () => state.borderAlertAcknowledgements ||= {};
+const borderStatusLabel = (status, ar) => {
+  const normalized = String(status || 'Unknown').toLowerCase();
+  if (normalized === 'verified') return ar ? 'موثّق' : 'Verified';
+  if (normalized === 'confirmed') return ar ? 'مؤكد' : 'Confirmed';
+  if (normalized === 'possible') return ar ? 'محتمل' : 'Possible';
+  return ar ? 'يحتاج تحقق' : 'Needs verification';
+};
+const borderFormatDate = value => value ? new Intl.DateTimeFormat(state.language === 'ar' ? 'ar' : 'en', {dateStyle:'medium',timeStyle:'short'}).format(new Date(value)) : null;
+async function loadBorderAssessment({refresh = false} = {}) {
+  const current = trip();
+  if (!current?.serverId || !authSession()?.accessToken) { borderAssessment = null; borderAssessmentTripId = current?.id || null; renderBorderAlerts(); return; }
+  try {
+    borderAssessment = await apiRequest(`trips/${current.serverId}/border-assessment${refresh ? '/refresh' : ''}`, {method:refresh ? 'POST' : 'GET'});
+  } catch (error) {
+    borderAssessment = String(error?.message) === 'API_404' ? {crossings:[],alerts:[],unavailable:true} : {crossings:[],alerts:[],failed:true};
+  }
+  borderAssessmentTripId = current.id;
+  renderBorderAlerts();
+}
+function renderBorderAlerts() {
+  const container = $('#borderAlertsSection'); if (!container) return;
+  const current = trip(), ar = state.language === 'ar';
+  if (!current?.serverId || !authSession()?.accessToken) { container.hidden = true; return; }
+  container.hidden = false;
+  if (borderAssessmentTripId !== current.id) {
+    container.innerHTML = `<article class="feature-card"><div class="border-alerts__header"><div><h3>${ar?'تنبيهات الطريق والحدود':'Route & border alerts'}</h3><p>${ar?'جارٍ تحميل التقييم المرتبط بهذه الرحلة…':'Loading the assessment for this trip…'}</p></div></div></article>`;
+    void loadBorderAssessment();
+    return;
+  }
+  if (borderAssessment?.failed) {
+    container.innerHTML = `<article class="feature-card"><div class="border-alerts__header"><div><h3>${ar?'تنبيهات الطريق والحدود':'Route & border alerts'}</h3><p>${ar?'تعذر تحميل التقييم. تأكد من نشر الـ API ثم أعد المحاولة.':'The assessment could not be loaded. Verify the API deployment and try again.'}</p></div><button class="feature-action" data-refresh-border>${ar?'إعادة المحاولة':'Try again'}</button></div></article>`;
+    wireBorderAlerts(); return;
+  }
+  const crossings = borderAssessment?.crossings || [], alerts = borderAssessment?.alerts || [], acknowledged = new Set(borderAcknowledgements()[current.serverId] || []);
+  const crossingHtml = crossings.length ? `<div class="border-crossings">${crossings.map(crossing => `<span class="border-crossing">${escapeHtml(crossing.departureCountryCode)} → ${escapeHtml(crossing.destinationCountryCode)} · ${borderStatusLabel(crossing.status, ar)}</span>`).join('')}</div>` : `<p class="border-note">${ar?'لا توجد انتقالات دولية مسجلة في هذه الرحلة.':'No international transitions are recorded for this trip.'}</p>`;
+  const alertHtml = alerts.length ? `<div class="border-alerts__list">${alerts.map(alert => {
+    const verified = String(alert.verificationStatus || '').toLowerCase() === 'verified';
+    const source = alert.sourceUrl ? `<a class="border-alert__source" href="${escapeHtml(alert.sourceUrl)}" target="_blank" rel="noopener">${ar?'فتح المصدر':'Open source'} ↗</a>` : '';
+    const checked = acknowledged.has(alert.id);
+    const meta = [alert.affectedCountryCode, alert.sourceProvider, borderFormatDate(alert.lastVerifiedAtUtc)].filter(Boolean).map(escapeHtml).join(' · ');
+    return `<article class="border-alert" data-severity="${escapeHtml(alert.severity)}"><div class="border-alert__top"><b>${escapeHtml(alert.title)}</b><span class="border-status ${verified?'verified':'unknown'}">${borderStatusLabel(verified ? 'verified' : alert.verificationStatus, ar)}</span></div><p>${escapeHtml(alert.description)}</p><small>${meta || (ar?'لا يوجد مصدر موثّق بعد.':'No verified source is available yet.')}</small><div class="border-alert__actions">${source}<button class="feature-action" data-ack-border="${escapeHtml(alert.id)}">${checked ? (ar?'تم الاطلاع':'Acknowledged') : (ar?'اطلعت على التنبيه':'Acknowledge')}</button></div></article>`;
+  }).join('')}</div>` : `<p class="border-note">${ar?'لا توجد تنبيهات حدود حالياً.':'There are no border alerts at this time.'}</p>`;
+  container.innerHTML = `<article class="feature-card"><div class="border-alerts__header"><div><h3>${ar?'تنبيهات الطريق والحدود':'Route & border alerts'}</h3><p>${ar?'تعرض النتائج الموثقة فقط؛ «يحتاج تحقق» ليست موافقة على الدخول.':'Only verified results are decisive; “Needs verification” is not entry approval.'}</p></div><button class="feature-action" data-refresh-border>${ar?'تحديث التقييم':'Refresh assessment'}</button></div>${crossingHtml}${alertHtml}</article>`;
+  wireBorderAlerts();
+}
+function wireBorderAlerts() {
+  $('[data-refresh-border]')?.addEventListener('click', async event => { event.currentTarget.disabled = true; await loadBorderAssessment({refresh:true}); });
+  document.querySelectorAll('[data-ack-border]').forEach(button => button.addEventListener('click', () => {
+    const current = trip(); const ids = new Set(borderAcknowledgements()[current.serverId] || []); ids.add(button.dataset.ackBorder); borderAcknowledgements()[current.serverId] = [...ids]; save(); renderBorderAlerts();
+  }));
+}
 const adminDashboardHtml = (copy, overview, workers, jobs, countries) => {
   const stat = (label,value) => `<article class="feature-card"><small>${label}</small><h3>${value}</h3></article>`;
   const formatDate = value => value ? new Intl.DateTimeFormat(copy?'ar':'en',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value)) : '—';
@@ -625,6 +678,8 @@ function translate() {
   renderRouteMap();
   updateConnectionStatus();
   renderDays(); renderStops(); renderBudget();
+  renderBorderAlerts();
+  if (borderAssessmentTripId !== trip().id) void loadBorderAssessment();
   if (activeView !== 'home') showView(activeView);
 }
 function renderTrip() {
@@ -633,6 +688,8 @@ function renderTrip() {
   $('#tripMeta').textContent = `${destinationNames()} · ${formatTripDateRange()} · ${trip().days} ${state.language === 'ar' ? 'أيام' : 'days'} · ${travelerTotal()} ${state.language === 'ar' ? 'مسافرين' : 'travelers'}`;
   $('.dates').textContent = formatTripDateRange();
   renderRouteMap(); renderDays(); renderStops(); renderBudget();
+  renderBorderAlerts();
+  if (borderAssessmentTripId !== trip().id) void loadBorderAssessment();
 }
 function intelligenceSnapshot() { const analysis=analyzeTrip(trip()), score=scoreTrip(trip(),analysis); return {analysis,score}; }
 function intelligenceLabel(score, copy) { const labels={Excellent:copy?'ممتاز':'Excellent',Good:copy?'جيد':'Good','Needs Improvement':copy?'يحتاج تحسين':'Needs Improvement','Needs Attention':copy?'يحتاج اهتمام':'Needs Attention'}; return labels[score.classification]; }
