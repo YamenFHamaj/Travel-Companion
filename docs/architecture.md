@@ -32,7 +32,7 @@ The budget migration upgrades legacy `budget`, `spent`, and `expenses` fields in
 
 The planner's "Generate" button calls `GET /api/v1/places` for each destination (signed-in users only) and hands the results to `js/intelligence/smart-plan-generator.js`, a pure module. It gives each city consecutive days in route order, builds each day around one of the city's best unused places and fills it with nearby ones, makes arrival, transfer and departure days lighter, slows the pace for families, and adds lunch and dinner stops near the previous place without naming restaurants. Cities without place data, and signed-out users, get the generic suggestions. The previous itinerary is kept on the undo stack. Day tabs use the same day-to-city allocation.
 
-Each stop's buttons (about the area, food, medical, kids, exchange) use its coordinates: with a Google Places key on the API they show live Google results from `GET /api/v1/places/nearby`; otherwise they open Google Maps searches centred on the stop. Places the planner adds carry their Wikidata ID and, when verified, their Google place ID, so "Open on Google Maps" opens that exact place.
+Each stop's buttons (about the area, food, medical, kids, exchange) use its coordinates: they show restaurants, medical care, exchange offices or kids' places within 1.2 km from `GET /api/v1/places/nearby` (OpenStreetMap data stored by the API, with name, type, cuisine, opening hours, phone and website; no ratings), and fall back to Google Maps searches centred on the stop when the API has no data. Places the planner adds carry their Wikidata ID and, when found on the map, their OpenStreetMap element, shown as "verified" in About the area.
 
 ## Backend path
 

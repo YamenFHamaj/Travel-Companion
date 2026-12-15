@@ -16,7 +16,6 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__TravelCompanion: Host=postgres;Port=5432;Database=${POSTGRES_DB:-travel_companion};Username=${POSTGRES_USER:-travel_companion};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD before starting Docker Compose}
       ConnectionStrings__Redis: redis:6379
-      GooglePlaces__ApiKey: ${GOOGLE_PLACES_API_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy

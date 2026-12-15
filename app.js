@@ -480,10 +480,8 @@ const stopHasPoint = stop => Number.isFinite(Number(stop?.latitude)) && Number.i
 const nearbyMapsUrl = (query, stop) => stopHasPoint(stop)
   ? `https://www.google.com/maps/search/${encodeURIComponent(query)}/@${Number(stop.latitude)},${Number(stop.longitude)},16z`
   : `https://www.google.com/maps/search/${encodeURIComponent(`${query} near ${stopMapAnchor(stop)}`)}`;
-/** The stop itself on Google Maps: the matched Google place when known, else a pin at its exact coordinates. */
-const stopPlaceUrl = stop => stop?.googlePlaceId
-  ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(stop.mapQuery || stop.name || '')}&query_place_id=${encodeURIComponent(stop.googlePlaceId)}`
-  : stopHasPoint(stop) ? `https://www.google.com/maps/search/?api=1&query=${Number(stop.latitude)},${Number(stop.longitude)}`
+/** The stop itself on Google Maps: a pin at its exact coordinates, else a search by name. */
+const stopPlaceUrl = stop => stopHasPoint(stop) ? `https://www.google.com/maps/search/?api=1&query=${Number(stop.latitude)},${Number(stop.longitude)}`
   : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(stopMapAnchor(stop))}`;
 const isArmeniaTrip = () => /armenia|أرمينيا|ارمينيا/i.test(`${trip().country} ${trip().name}`) || (trip().destinations || []).some(destination => destination.countryCode === 'AM');
 const parseCoordinates = value => { const match=String(value || '').match(/(?:@|q=)?(-?\d{1,2}\.\d+)\s*[,;]\s*(-?\d{1,3}\.\d+)/); return match ? {latitude:Number(match[1]),longitude:Number(match[2])} : {}; };
@@ -555,8 +553,10 @@ async function generateSmartPlan(button) {
     if (current === trip()) { renderStops(); showView('home'); }
     const real = summary.realPlaces;
     const parts = [real
-      ? (copy ? `خطة لـ${days} أيام بـ${real} مكانًا حقيقيًا من ويكي بيانات، مرتبة حسب القرب.` : `${days}-day plan with ${real} real places from Wikidata, grouped by distance.`)
+      ? (copy ? `خطة لـ${days} أيام بـ${real} مكانًا حقيقيًا، مرتبة حسب القرب.` : `${days}-day plan with ${real} real places, grouped by distance.`)
       : (copy ? `خطة مبدئية لـ${days} أيام.` : `Starter plan for ${days} days.`)];
+    const unchecked = [...placeData.values()].filter(data => data?.verification === 'partial').map(data => data.cityName);
+    if (unchecked.length) parts.push(copy ? `تعذّر الآن التحقق من بعض أماكن ${unchecked.join('، ')} على الخريطة؛ سنعيد المحاولة لاحقًا.` : `Some places in ${unchecked.join(', ')} could not be checked on the map yet; we will retry later.`);
     if (summary.fallbackCities.length) parts.push(copy ? `لا تتوفر بيانات أماكن لـ${summary.fallbackCities.join('، ')} بعد، فوضعنا اقتراحات عامة.` : `No place data yet for ${summary.fallbackCities.join(', ')}; generic suggestions were used.`);
     if (!authSession()?.accessToken) parts.push(copy ? 'سجّل الدخول للحصول على أماكن حقيقية.' : 'Sign in to get real places.');
     if (summary.skippedCities.length) parts.push(copy ? `الأيام لا تكفي لـ${summary.skippedCities.join('، ')}.` : `Not enough days for ${summary.skippedCities.join(', ')}.`);
@@ -603,8 +603,10 @@ function stopGuide(stop) {
 function showStopGuide(index) {
   const item = trip().stops[selectedDay]?.[index]; if (!item) return;
   const copy = state.language === 'ar';
-  const verified = item.googlePlaceId ? `<p class="place-verified">✅ ${copy ? 'تم التحقق من وجود المكان على Google Maps.' : 'Verified on Google Maps.'}</p>` : '';
+  const osmUrl = /^(node|way|relation)\/\d+$/.test(item.osmKey || '') ? `https://www.openstreetmap.org/${item.osmKey}` : null;
+  const verified = osmUrl ? `<p class="place-verified">✅ ${copy ? 'تم التحقق من وجود المكان على خريطة OpenStreetMap.' : 'Verified on the OpenStreetMap map.'}</p>` : '';
   const links = [`<a class="feature-action" target="_blank" rel="noopener" href="${escapeHtml(stopPlaceUrl(item))}">📍 ${copy ? 'افتح المكان على Google Maps' : 'Open on Google Maps'}</a>`];
+  if (osmUrl) links.push(`<a class="feature-action" target="_blank" rel="noopener" href="${osmUrl}">🗺️ ${copy ? 'المكان على OpenStreetMap' : 'On OpenStreetMap'}</a>`);
   if (/^Q\d+$/.test(item.placeId || '')) links.push(`<a class="feature-action" target="_blank" rel="noopener" href="https://www.wikidata.org/wiki/${item.placeId}">ⓘ ${copy ? 'المصدر على ويكي بيانات' : 'Source on Wikidata'}</a>`);
   openModal({title:copy?`${item.name} — عن المنطقة`:`${item.name} — About the area`,descriptionHtml:`<p>${escapeHtml(stopGuide(item))}</p>${verified}<div class="kids-actions">${links.join('')}</div>`,fields:[],submitLabel:copy?'فهمت':'Got it',onSubmit:()=>{}});
 }
@@ -614,30 +616,38 @@ const NEARBY_KINDS = {
   exchange: {icon:'💱', ar:'صرافة قرب', en:'Currency exchange near', mapQuery:'currency exchange'},
   kids: {icon:'🧒', ar:'أنشطة أطفال قرب', en:'Kids activities near', mapQuery:'kids playground family entertainment'}
 };
+const NEARBY_SUBTYPES = {
+  restaurant:['مطعم','Restaurant'], cafe:['مقهى','Café'], fast_food:['وجبات سريعة','Fast food'],
+  hospital:['مستشفى','Hospital'], clinic:['عيادة','Clinic'], doctors:['طبيب','Doctor'], pharmacy:['صيدلية','Pharmacy'],
+  bureau_de_change:['صرافة','Exchange office'], bank:['بنك','Bank'],
+  playground:['ملعب أطفال','Playground'], amusement_arcade:['صالة ألعاب','Arcade'], water_park:['حديقة مائية','Water park'], theme_park:['مدينة ملاهٍ','Theme park'], zoo:['حديقة حيوانات','Zoo'], aquarium:['أحواض مائية','Aquarium']
+};
 function nearbyServiceCard(place, copy) {
-  const rating = place.rating ? `<b>${place.rating.toFixed(1)} ★${place.ratingCount ? ` <small>(${place.ratingCount.toLocaleString(copy ? 'ar' : 'en')})</small>` : ''}</b>` : `<b>${copy ? 'بلا تقييم' : 'No rating'}</b>`;
-  const price = place.priceLevel != null ? `<span>${place.priceLevel === '0' ? (copy ? 'مجاني' : 'Free') : '$'.repeat(Number(place.priceLevel))}</span>` : '';
-  const open = place.openNow == null ? '' : `<span class="${place.openNow ? 'open-now' : 'closed-now'}">${place.openNow ? (copy ? 'مفتوح الآن' : 'Open now') : (copy ? 'مغلق الآن' : 'Closed now')}</span>`;
-  const distance = `${place.distanceKm < 1 ? Math.round(place.distanceKm * 1000) + (copy ? ' م' : ' m') : place.distanceKm.toFixed(1) + (copy ? ' كم' : ' km')}`;
-  return `<article class="restaurant-card"><div><strong>${escapeHtml(place.name)}</strong><small>${escapeHtml(place.address || '')} · ${escapeHtml(distance)}</small></div><div class="restaurant-meta">${rating}${price}${open}<a class="medical-map-link" target="_blank" rel="noopener" href="${escapeHtml(place.mapsUrl)}">🗺️ ${copy ? 'الخريطة' : 'Map'}</a></div></article>`;
+  const subtype = (NEARBY_SUBTYPES[place.subtype] || [place.subtype, place.subtype])[copy ? 0 : 1];
+  const distance = place.distanceKm < 1 ? `${Math.round(place.distanceKm * 1000)} ${copy ? 'م' : 'm'}` : `${place.distanceKm.toFixed(1)} ${copy ? 'كم' : 'km'}`;
+  const details = [subtype, place.cuisine ? place.cuisine.replaceAll(';', '، ').replaceAll('_', ' ') : '', distance].filter(Boolean).join(' · ');
+  const hours = place.openingHours ? `<small dir="ltr" class="nearby-hours">🕒 ${escapeHtml(place.openingHours)}</small>` : '';
+  const phone = place.phone ? `<a class="medical-map-link" href="tel:${escapeHtml(place.phone.split(';')[0].replace(/[^\d+]/g, ''))}">📞 ${copy ? 'اتصال' : 'Call'}</a>` : '';
+  const website = place.website ? `<a class="medical-map-link" target="_blank" rel="noopener nofollow" href="${escapeHtml(place.website)}">🌐 ${copy ? 'الموقع' : 'Website'}</a>` : '';
+  return `<article class="restaurant-card"><div><strong>${escapeHtml(place.name || subtype)}</strong><small>${escapeHtml(details)}</small>${hours}</div><div class="restaurant-meta">${phone}${website}<a class="medical-map-link" target="_blank" rel="noopener" href="${escapeHtml(place.mapsUrl)}">🗺️ ${copy ? 'الخريطة' : 'Map'}</a></div></article>`;
 }
-/** Live Google results around the stop; falls back to the offline guide when Google is unavailable or the stop has no coordinates. */
+/** Nearby places from OpenStreetMap (stored by the API); falls back to map searches when the API has nothing or the stop has no coordinates. */
 async function openNearbyServices(index, kind, fallback) {
   const item = trip().stops[selectedDay]?.[index]; if (!item) return;
   if (!stopHasPoint(item) || !authSession()?.accessToken) { fallback(index); return; }
   const copy = state.language === 'ar', info = NEARBY_KINDS[kind];
   const title = `${info.icon} ${copy ? info.ar : info.en} ${item.name}`;
-  openModal({title, descriptionHtml:`<p class="nearby-loading">⏳ ${copy ? 'نبحث على Google Maps…' : 'Searching Google Maps…'}</p>`, fields:[], submitLabel:copy?'إغلاق':'Close', onSubmit:()=>{}});
+  openModal({title, descriptionHtml:`<p class="nearby-loading">⏳ ${copy ? 'نبحث في الخريطة حول المحطة…' : 'Searching the map around this stop…'}</p>`, fields:[], submitLabel:copy?'إغلاق':'Close', onSubmit:()=>{}});
   let result = null;
   try { result = await apiRequest(`places/nearby?latitude=${Number(item.latitude)}&longitude=${Number(item.longitude)}&kind=${kind}&language=${copy ? 'ar' : 'en'}`); }
   catch (error) { console.warn('Nearby search failed', error); }
   if ($('#modalTitle')?.textContent !== title || $('#modalBackdrop')?.hidden) return;
   if (!result?.available) { fallback(index); return; }
-  const cards = result.places.length ? `<div class="restaurant-list">${result.places.map(place => nearbyServiceCard(place, copy)).join('')}</div>` : `<p>${copy ? 'لم يجد Google نتائج قريبة؛ جرّب البحث على الخريطة.' : 'Google found nothing close by; try the map search.'}</p>`;
+  const cards = result.places.length ? `<div class="restaurant-list">${result.places.map(place => nearbyServiceCard(place, copy)).join('')}</div>` : `<p>${copy ? 'لا توجد أماكن مسجلة على الخريطة على بعد 1.2 كم؛ جرّب البحث في Google Maps.' : 'Nothing is mapped within 1.2 km; try searching Google Maps.'}</p>`;
   const notice = kind === 'medical'
     ? (copy ? 'في حالة طارئة اتصل بالإسعاف المحلي فورًا. تأكد من ساعات العمل والتغطية قبل الذهاب.' : 'In an emergency call local emergency services. Confirm hours and coverage before going.')
-    : (copy ? 'التقييمات وحالة الفتح من Google وقد تتغير؛ تحقق قبل الذهاب.' : 'Ratings and opening status come from Google and can change; check before going.');
-  $('#modalDescription').innerHTML = `${cards}<div class="kids-actions"><a class="feature-action" target="_blank" rel="noopener" href="${escapeHtml(nearbyMapsUrl(info.mapQuery, item))}">🗺️ ${copy ? 'شاهد الكل على Google Maps' : 'See all on Google Maps'}</a></div><p class="restaurant-notice">ⓘ ${notice}</p><p class="google-attribution">Google Maps</p>`;
+    : (copy ? 'بيانات مجتمعية من OpenStreetMap وقد لا تكون محدّثة؛ افتح الخريطة لرؤية التقييمات وتأكد من ساعات العمل.' : 'Community data from OpenStreetMap that may be out of date; open the map for ratings and confirm hours.');
+  $('#modalDescription').innerHTML = `${cards}<div class="kids-actions"><a class="feature-action" target="_blank" rel="noopener" href="${escapeHtml(nearbyMapsUrl(info.mapQuery, item))}">🗺️ ${copy ? 'شاهد الكل على Google Maps' : 'See all on Google Maps'}</a></div><p class="restaurant-notice">ⓘ ${notice}</p><p class="map-attribution">© <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></p>`;
 }
 function stopKidsGuide(stop) { const guides = {'ساحة الجمهورية':'نافورات الساحة والمشي القصير حولها مناسبان للعائلة. اختر وقتًا هادئًا، واجعل نقطة الالتقاء واضحة قبل بدء الاستكشاف.','سوق فيرنيستاج':'يمكن للأطفال مشاهدة الحرف والهدايا، مع إبقائهم قريبين منك في الممرات المزدحمة.','مجمع الكاسكيد':'مساحة مفتوحة ومنحوتات ممتعة للمشاهدة؛ اصعدوا تدريجيًا وخذوا استراحة في المقهى القريب.','بحيرة سيفان':'نزهة قصيرة وتصوير بجانب البحيرة مع مراقبة الأطفال قرب الماء والالتزام بالطقس المناسب.','شارع ديليجان القديم':'جولة خفيفة بين الحرف والمقاهي؛ يمكن تحويلها إلى لعبة بحث عن تذكار صغير.'}; const key=Object.keys(guides).find(name=>stop.name.includes(name)); return key ? guides[key] : 'اقتراح ديمو: اختر نشاطًا قصيرًا مناسبًا للعائلة قرب هذه المحطة، وتحقق من ساعات العمل والملاءمة العمرية قبل الذهاب.'; }
 function kidsPlaces(stop) { const yerevan=/يريفان|الجمهورية|فيرنيستاج|الكاسكيد|ماتناداران|Republica/.test(`${stop.name} ${stop.detail}`); if (!yerevan) return [{kind:'activity',name:'أنشطة أطفال قرب المحطة',note:'نتائج مخصّصة للمكان الذي اخترته.',price:'السعر يظهر قبل الحجز',query:'kids activities'},{kind:'activity',name:'مركز ألعاب داخلي قريب',note:'خيار مناسب للطقس البارد أو الماطر.',price:'تحقق من السعر',query:'indoor play center'},{kind:'park',name:'حديقة عائلية قريبة',note:'مساحة مفتوحة للعب والاستراحة.',price:'غالبًا مجانًا',query:'family park'},{kind:'park',name:'ملعب أطفال قريب',note:'قارن الصور والتقييمات قبل الذهاب.',price:'غالبًا مجانًا',query:'playground'}]; return [{kind:'activity',name:'Yerevan Park',note:'مدينة ألعاب عائلية كبيرة.',price:'≈ $28–40 للفرد',query:'Yerevan Park Armenia'},{kind:'activity',name:'Yeraz Park',note:'ألعاب وأنشطة قصيرة للأطفال.',price:'≈ $7–15 للنشاط',query:'Yeraz Park Yerevan'},{kind:'activity',name:'PlayLab — Dalma Garden Mall',note:'مركز ألعاب داخلي للأطفال.',price:'≈ $6–15 للفرد',query:'PlayLab Dalma Garden Mall Yerevan'},{kind:'activity',name:'Port88 Play Zone',note:'ألعاب تفاعلية ومنطقة ترفيه.',price:'≈ $17–22 للفرد',query:'Port88 Yerevan play zone'},{kind:'park',name:'Republic Square Dancing Fountains',note:'نافورات مسائية مناسبة للمشي العائلي.',price:'مجانًا',query:'Republic Square Dancing Fountains Yerevan'},{kind:'park',name:'Victory Park',note:'حديقة واسعة مع ألعاب وإطلالة.',price:'الدخول مجانًا · الألعاب منفصلة',query:'Victory Park Yerevan'},{kind:'park',name:'Yerevan 2800th Anniversary Park',note:'حديقة هادئة ومساحات مفتوحة.',price:'مجانًا',query:'Yerevan 2800th Anniversary Park'},{kind:'park',name:'Circular Park Playground',note:'ملعب ومساحة خضراء للعائلة.',price:'مجانًا',query:'Circular Park playground Yerevan'}]; }
