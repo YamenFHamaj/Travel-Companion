@@ -7,6 +7,7 @@ import { scoreTrip } from './js/intelligence/trip-scoring-engine.js';
 import { ItineraryManager } from './js/intelligence/itinerary-manager.js';
 import { generateReplanSuggestions, applyReplanSuggestion } from './js/intelligence/smart-replanning-engine.js';
 import { TripRepository } from './js/repositories/trip-repository.js';
+import { ItinerarySyncService } from './js/services/itinerary-sync-service.js';
 import { createTripExport, expensesCsv, itineraryCsv, printableTripHtml, validateTripImport } from './js/export/trip-export-service.js';
 import { DEFAULT_CATEGORIES, addBudgetExpense, duplicateBudgetExpense, getBudgetAlerts, getBudgetSummary, getCategoryBreakdown, getDailyBudget, migrateBudget, removeBudgetExpense, setBudgetCategory, setEmergencyReserve } from './js/budget/budget-service.js';
 import { requestBudgetEstimate } from './js/budget/budget-estimator.js';
@@ -133,7 +134,13 @@ const itineraryController = new ItineraryController();
 const treasureMapExporter = new TreasureMapExporter();
 let selectedDay = 0, activeMapDestination = 0, activeMapStop = null, exportTripIndex = state.activeTrip;
 const $ = (selector) => document.querySelector(selector);
-const save = () => tripRepository.save(state);
+let itinerarySync = null; // assigned once the API helpers below exist
+const save = () => {
+  const saved = tripRepository.save(state);
+  // Sync problems must never break local saving.
+  try { itinerarySync?.schedule(state.trips?.[state.activeTrip]); } catch (error) { console.error('Itinerary sync scheduling failed', error); }
+  return saved;
+};
 const AUTH_STORAGE_KEY = 'travel-companion.auth';
 const countryCodes = {Syria:'SY','سوريا':'SY','United Arab Emirates':'AE','الإمارات':'AE','Saudi Arabia':'SA','السعودية':'SA',Jordan:'JO','الأردن':'JO',Lebanon:'LB','لبنان':'LB',Egypt:'EG','مصر':'EG',Iraq:'IQ','العراق':'IQ',Palestine:'PS','فلسطين':'PS',Armenia:'AM','أرمينيا':'AM'};
 const countryCode = value => countryCodes[value] || 'AE';
@@ -149,7 +156,7 @@ const refreshAccessToken = async () => {
   localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
   return session;
 };
-const apiRequest = async (path, options = {}) => {
+const apiFetch = async (path, options = {}) => {
   let session = authSession();
   if (!session?.accessToken) throw new Error('AUTH_REQUIRED');
   const send = activeSession => fetch(`/api/v1/${path}`, { ...options, headers: {'Content-Type':'application/json', Authorization:`Bearer ${activeSession.accessToken}`, ...(options.headers || {})} });
@@ -158,6 +165,10 @@ const apiRequest = async (path, options = {}) => {
     const refreshed = await refreshAccessToken();
     if (refreshed) { session = refreshed; response = await send(session); }
   }
+  return response;
+};
+const apiRequest = async (path, options = {}) => {
+  const response = await apiFetch(path, options);
   if (!response.ok) throw new Error(`API_${response.status}`);
   return response.status === 204 ? null : response.json();
 };
@@ -302,9 +313,49 @@ const syncTripsFromApi = async () => {
     state.firstRun = !hydrated.length;
     exportTripIndex = state.activeTrip;
     save(); translate();
+    void itinerarySync?.load(state.trips[state.activeTrip]);
     return true;
   } catch { return false; }
 };
+let itinerarySyncNotice = null; // last status announced, so offline/error toasts are not repeated on every save
+const announceItinerarySync = status => {
+  const ar = state.language === 'ar';
+  if (status === 'synced') { if (itinerarySyncNotice === 'offline' || itinerarySyncNotice === 'error') showToast(ar ? 'تمت مزامنة برنامج الرحلة مع حسابك.' : 'Your itinerary is synced to your account.'); itinerarySyncNotice = null; return; }
+  if (status === itinerarySyncNotice) return;
+  itinerarySyncNotice = status;
+  if (status === 'offline') showToast(ar ? 'تعذر الوصول إلى الخادم؛ حُفظ البرنامج على هذا الجهاز وستتم مزامنته لاحقًا.' : 'Could not reach the server; the itinerary is saved on this device and will sync later.');
+  else if (status === 'rejected') showToast(ar ? 'رفض الخادم بعض بيانات البرنامج؛ بقيت محفوظة على هذا الجهاز فقط.' : 'The server rejected part of the itinerary; it remains saved on this device only.');
+  else showToast(ar ? 'تعذرت مزامنة البرنامج الآن؛ بقي محفوظًا على هذا الجهاز.' : 'The itinerary could not be synced right now; it remains saved on this device.');
+};
+const askItineraryConflict = (conflictTrip, currentVersion) => {
+  const ar = state.language === 'ar';
+  openModal({
+    title: ar ? 'تغيّر البرنامج على جهاز آخر' : 'This itinerary was changed on another device',
+    description: ar ? `برنامج «${conflictTrip.name}» على الخادم يختلف عن النسخة على هذا الجهاز. اختر النسخة التي تريد الاحتفاظ بها؛ الأخرى ستُستبدل.` : `The server copy of “${conflictTrip.name}” differs from this device. Choose which version to keep; the other will be replaced.`,
+    fields: [{name:'choice', label: ar ? 'النسخة' : 'Version', type:'select', value:'server', options:[{value:'server', label: ar ? 'تحميل نسخة الخادم (تُفقد تعديلات هذا الجهاز)' : 'Load the server version (discard this device’s edits)'}, {value:'mine', label: ar ? 'الاحتفاظ بنسختي (استبدال نسخة الخادم)' : 'Keep mine (overwrite the server version)'}]}],
+    submitLabel: ar ? 'تطبيق' : 'Apply',
+    onSubmit: values => { void itinerarySync.resolveConflict(conflictTrip, values.choice === 'mine' ? 'mine' : 'server', currentVersion); }
+  });
+};
+itinerarySync = new ItinerarySyncService({
+  request: async (path, {method, body} = {}) => {
+    const response = await apiFetch(path, {method, ...(body ? {body: JSON.stringify(body)} : {})});
+    const text = await response.text();
+    let parsed = null; try { parsed = text ? JSON.parse(text) : null; } catch { parsed = null; }
+    return {status: response.status, body: parsed};
+  },
+  findTrip: serverId => state.trips.find(item => item.serverId === serverId) || null,
+  canSync: () => Boolean(authSession()?.accessToken),
+  onStatus: announceItinerarySync,
+  onConflict: askItineraryConflict,
+  onChange: (changedTrip, {stopsReplaced}) => {
+    tripRepository.save(state);
+    if (!stopsReplaced || changedTrip !== state.trips[state.activeTrip]) return;
+    // The dashboard is drawn by renderTrip(); other itinerary views are rebuilt by showView().
+    resetItinerarySelection(); renderTrip();
+    if (['planner', 'intelligence'].includes(activeView)) showView(activeView);
+  }
+});
 window.addEventListener('travel-authenticated', event => { void syncProfileFromApi(event.detail?.user?.profileId); void syncTripsFromApi(); syncAdminNavigation(); });
 window.addEventListener('travel-guest', () => { state.profile={...state.profile,name:'',apiProfile:null}; save(); translate(); });
 if (authSession()?.user?.profileId) { void syncProfileFromApi(); void syncTripsFromApi(); }
@@ -320,7 +371,7 @@ function downloadText(filename, content, type = 'text/plain;charset=utf-8') { co
 function exportTrip() { return state.trips[exportTripIndex] || trip(); }
 function fileStem(item = trip()) { return (item.name || 'trip').trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, '-').slice(0, 60) || 'trip'; }
 function printTrip(item = trip()) { const popup = window.open('', '_blank'); if (!popup) { showToast(state.language === 'ar' ? 'اسمح بالنوافذ المنبثقة لطباعة الملخص.' : 'Allow pop-ups to print the summary.'); return; } popup.opener = null; popup.document.write(printableTripHtml(item, {language:state.language, profile:state.profile})); popup.document.close(); popup.addEventListener('load', () => popup.print(), {once:true}); }
-window.addEventListener('online', () => { updateConnectionStatus(); showToast(state.language === 'ar' ? 'عاد الاتصال بالإنترنت.' : 'You are back online.'); });
+window.addEventListener('online', () => { updateConnectionStatus(); void itinerarySync?.flush(state.trips); showToast(state.language === 'ar' ? 'عاد الاتصال بالإنترنت.' : 'You are back online.'); });
 window.addEventListener('offline', () => { updateConnectionStatus(); showToast(state.language === 'ar' ? 'أنت الآن دون إنترنت؛ ستبقى تعديلاتك محفوظة محليًا.' : 'You are offline; your edits remain stored locally.'); });
 window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); deferredInstallPrompt = event; const button = $('#installApp'); if (button) button.hidden = false; });
 if ('serviceWorker' in navigator) window.addEventListener('load', () => {
@@ -337,7 +388,7 @@ async function activateTrip(index) {
     try { state.trips[index] = apiTripToState(await apiRequest(`trips/${selected.serverId}`), selected); }
     catch { showToast(state.language === 'ar' ? 'تعذر تحديث تفاصيل الرحلة من الخادم؛ فُتحت النسخة المحفوظة.' : 'Could not refresh trip details; opening the saved copy.'); }
   }
-  state.activeTrip = index; exportTripIndex = index; resetItinerarySelection(); save(); activeView = 'home'; translate(); showView('home'); showToast(state.language === 'ar' ? `تم فتح ${trip().name}.` : `Opened ${trip().name}.`);
+  state.activeTrip = index; exportTripIndex = index; resetItinerarySelection(); save(); void itinerarySync?.load(state.trips[index]); activeView = 'home'; translate(); showView('home'); showToast(state.language === 'ar' ? `تم فتح ${trip().name}.` : `Opened ${trip().name}.`);
 }
 const tripData = () => trip();
 const syncMapSelection = selection => { selectedDay = selection.selectedDay; activeMapStop = selection.selectedStopIndex; activeMapDestination = selection.selectedDestinationIndex; return selection; };
@@ -865,7 +916,7 @@ function wireFeatureActions() {
     try {
       const imported = validateTripImport(JSON.parse(await file.text()));
       const copy = state.language === 'ar';
-      confirmAction({title:copy?'استيراد رحلة جديدة؟':'Import as a new trip?',description:copy?'لن تُستبدل الرحلة الحالية. ستُضاف نسخة جديدة إلى هذا الجهاز فقط. امتياز Premium لا ينتقل عبر الاستيراد.':'Your current trip will not be replaced. A new local copy will be added. Premium entitlement is not transferred through import.',onConfirm:()=>{ const uniqueId=`trip-import-${Date.now()}`; state.trips.push({...imported,id:uniqueId,name:`${imported.name}${copy?' (مستوردة)':' (Imported)'}`,plan:'free',premiumStatus:'free',premiumActivatedAt:null,purchaseReference:null,packageId:null}); state.activeTrip=state.trips.length-1; resetItinerarySelection(); save(); translate(); showView('home'); showToast(copy?'تم استيراد الرحلة كنسخة مجانية جديدة.':'Trip imported as a new Free copy.'); }});
+      confirmAction({title:copy?'استيراد رحلة جديدة؟':'Import as a new trip?',description:copy?'لن تُستبدل الرحلة الحالية. ستُضاف نسخة جديدة إلى هذا الجهاز فقط. امتياز Premium لا ينتقل عبر الاستيراد.':'Your current trip will not be replaced. A new local copy will be added. Premium entitlement is not transferred through import.',onConfirm:()=>{ const uniqueId=`trip-import-${Date.now()}`; state.trips.push({...imported,serverId:null,itineraryVersion:undefined,itinerarySyncedFingerprint:undefined,itineraryDirty:false,id:uniqueId,name:`${imported.name}${copy?' (مستوردة)':' (Imported)'}`,plan:'free',premiumStatus:'free',premiumActivatedAt:null,purchaseReference:null,packageId:null}); state.activeTrip=state.trips.length-1; resetItinerarySelection(); save(); translate(); showView('home'); showToast(copy?'تم استيراد الرحلة كنسخة مجانية جديدة.':'Trip imported as a new Free copy.'); }});
       status.textContent = copy ? 'تم التحقق من الملف. أكّد الاستيراد من النافذة.' : 'File validated. Confirm import in the dialog.';
     } catch (error) { status.textContent = state.language === 'ar' ? 'لا يمكن قراءة الملف: تأكد أنه JSON متوافق وصادر من التطبيق.' : 'The file cannot be read: use a compatible JSON export from the app.'; input.value = ''; }
   });

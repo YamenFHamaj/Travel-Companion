@@ -24,6 +24,10 @@ For import, the UI reads a selected JSON file, validates its explicit schema ver
 
 The budget migration upgrades legacy `budget`, `spent`, and `expenses` fields in place into `trip.budgetData` while preserving the older `trip.expenses` compatibility view. Actual payments, planned items, and manual estimates remain distinct. The scoring engine consumes the budget summary and alerts, avoiding a separate duplicate budget calculation.
 
+## Itinerary sync
+
+`js/services/itinerary-sync-service.js` keeps `trip.stops` in step with `GET/PUT /api/v1/trips/{id}/itinerary` for trips that have a `serverId` while the user is signed in. Every `save()` schedules a debounced (800 ms) whole-itinerary upload when the itinerary fingerprint changed; the request carries `expectedVersion`, and a `409` opens a dialog to load the server copy or overwrite it. localStorage remains the first write, so offline edits stay on the device (`itineraryDirty`) and are retried on the next save or when the browser comes back online. Stops planned before sync existed are uploaded once, the first time the trip loads while the server copy is empty. Stop fields the API does not model travel in `extras` unchanged. Local-only trips and imported copies (their `serverId` is cleared) never sync.
+
 ## Backend path
 
 Replace `LocalStorageAdapter` with an HTTP-backed adapter and retain the `TripRepository.load/save` contract. Domain modules do not depend on DOM or storage, so feasibility, scoring and replanning can move unchanged to a backend service if needed.
