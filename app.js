@@ -19,7 +19,7 @@ import { activateTripWithPass, migrateTripEntitlement, migrateWallet, purchaseDe
 import { I18n } from './js/i18n/i18n-core.js';
 import { bundledResources } from './js/i18n/bundled-resources.js';
 
-const APP_VERSION = '1.20.23';
+const APP_VERSION = '1.20.27';
 export const i18n = new I18n({defaults:bundledResources});
 void i18n.initialize();
 const itineraryManager = new ItineraryManager();
@@ -175,6 +175,20 @@ const apiRequest = async (path, options = {}) => {
 };
 const publicApiRequest = async path => { const response=await fetch(`/api/v1/${path}`); if(!response.ok) throw new Error(`API_${response.status}`); return response.json(); };
 const isAdminSession = () => ['Admin','SuperAdmin'].includes(authSession()?.user?.role);
+const refreshAuthenticatedUser = async () => {
+  const session = authSession();
+  if (!session?.accessToken) { syncAdminNavigation(); return null; }
+  try {
+    const user = await apiRequest('auth/me');
+    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({...session, user}));
+    syncAdminNavigation();
+    return user;
+  } catch {
+    // Keep the navigation safe: a failed refresh must never reveal admin controls.
+    syncAdminNavigation();
+    return null;
+  }
+};
 let borderAssessment = null, borderAssessmentTripId = null;
 const borderAcknowledgements = () => state.borderAlertAcknowledgements ||= {};
 const borderStatusLabel = (status, ar) => {
@@ -357,7 +371,7 @@ itinerarySync = new ItinerarySyncService({
     if (['planner', 'intelligence'].includes(activeView)) showView(activeView);
   }
 });
-window.addEventListener('travel-authenticated', event => { void syncProfileFromApi(event.detail?.user?.profileId); void syncTripsFromApi(); syncAdminNavigation(); });
+window.addEventListener('travel-authenticated', event => { void syncProfileFromApi(event.detail?.user?.profileId); void syncTripsFromApi(); void refreshAuthenticatedUser(); });
 window.addEventListener('travel-guest', () => { state.profile={...state.profile,name:'',apiProfile:null}; save(); translate(); });
 if (authSession()?.user?.profileId) { void syncProfileFromApi(); void syncTripsFromApi(); }
 let deferredInstallPrompt = null;
@@ -1148,13 +1162,28 @@ const mobileViews=['home','explore','create','saved','settings'];
 document.querySelectorAll('.railnav .iconbtn').forEach((button,i)=>{button.dataset.view=desktopViews[i]||'home';button.addEventListener('click',()=>showView(button.dataset.view));});
 document.querySelectorAll('.mobilemenu button').forEach((button,i)=>{button.dataset.view=mobileViews[i]||'home';button.addEventListener('click',()=>showView(button.dataset.view));});
 const addRailNavigation=(view,label,iconName)=>{const button=document.createElement('button');button.className='iconbtn';button.title=label;button.setAttribute('aria-label',label);button.innerHTML=icon(iconName,{size:21});button.dataset.view=view;button.addEventListener('click',()=>showView(view));document.querySelector('.railnav').append(button);};
-const syncAdminNavigation=()=>{document.querySelector('[data-view="admin"]')?.remove();if(isAdminSession())addRailNavigation('admin',state.language==='ar'?'إدارة البيانات':'Data admin','clipboard');};
+function syncAdminNavigation() {
+  document.querySelector('[data-view="admin"]')?.remove();
+  document.querySelector('#adminDashboardShortcut')?.remove();
+  if (!isAdminSession()) return;
+  const label = state.language==='ar' ? 'إدارة البيانات' : 'Data admin';
+  addRailNavigation('admin', label, 'clipboard');
+  const shortcut = document.createElement('button');
+  shortcut.type = 'button';
+  shortcut.id = 'adminDashboardShortcut';
+  shortcut.className = 'header-admin';
+  shortcut.innerHTML = `${icon('clipboard',{size:15})}<span>${label}</span>`;
+  shortcut.title = label;
+  shortcut.addEventListener('click', () => showView('admin'));
+  $('#headerSignOut')?.before(shortcut);
+}
 addRailNavigation('assistant','مساعد الرحلة','sparkles');
 addRailNavigation('localGuide','الدليل المحلي','compass');
 addRailNavigation('intelligence','ذكاء الرحلة','chart');
 addRailNavigation('export','تصدير واستيراد الرحلة','download');
 addRailNavigation('pricing','Premium وتصاريح الرحلات','wallet');
 syncAdminNavigation();
+void refreshAuthenticatedUser();
 document.documentElement.dataset.theme = state.preferences.theme || 'system';
 translate();
 void loadReferenceData();
