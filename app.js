@@ -190,57 +190,69 @@ const refreshAuthenticatedUser = async () => {
   }
 };
 let borderAssessment = null, borderAssessmentTripId = null;
-const borderAcknowledgements = () => state.borderAlertAcknowledgements ||= {};
-const borderStatusLabel = (status, ar) => {
-  const normalized = String(status || 'Unknown').toLowerCase();
-  if (normalized === 'verified') return ar ? 'موثّق' : 'Verified';
-  if (normalized === 'confirmed') return ar ? 'مؤكد' : 'Confirmed';
-  if (normalized === 'possible') return ar ? 'محتمل' : 'Possible';
-  return ar ? 'يحتاج تحقق' : 'Needs verification';
+/* Route & border alerts: built automatically from official sources whenever the trip's countries change. */
+const ADVISORY_LEVELS = {
+  whole: {tone:'critical', ar:'تنصح الخارجية البريطانية بعدم السفر إلى كامل البلد', en:'The UK FCDO advises against all travel to the whole country'},
+  'whole-essential': {tone:'warning', ar:'تنصح الخارجية البريطانية بعدم السفر إلا للضرورة إلى كامل البلد', en:'The UK FCDO advises against all but essential travel to the whole country'},
+  parts: {tone:'warning', ar:'تنصح الخارجية البريطانية بعدم السفر إلى مناطق محددة', en:'The UK FCDO advises against all travel to some areas'},
+  'parts-essential': {tone:'caution', ar:'تنصح الخارجية البريطانية بعدم السفر إلا للضرورة إلى مناطق محددة', en:'The UK FCDO advises against all but essential travel to some areas'},
+  none: {tone:'ok', ar:'لا توجد نصيحة رسمية بتجنب السفر', en:'No official advice against travel'}
 };
-const borderFormatDate = value => value ? new Intl.DateTimeFormat(state.language === 'ar' ? 'ar' : 'en', {dateStyle:'medium',timeStyle:'short'}).format(new Date(value)) : null;
-async function loadBorderAssessment({refresh = false} = {}) {
-  const current = trip();
-  if (!current?.serverId || !authSession()?.accessToken) { borderAssessment = null; borderAssessmentTripId = current?.id || null; renderBorderAlerts(); return; }
-  try {
-    borderAssessment = await apiRequest(`trips/${current.serverId}/border-assessment${refresh ? '/refresh' : ''}`, {method:refresh ? 'POST' : 'GET'});
-  } catch (error) {
-    borderAssessment = String(error?.message) === 'API_404' ? {crossings:[],alerts:[],unavailable:true} : {crossings:[],alerts:[],failed:true};
-  }
-  borderAssessmentTripId = current.id;
+const ADVISORY_SECTIONS = {'warnings-and-insurance':['المناطق التي يُنصح بتجنبها','Areas to avoid'], 'safety-and-security':['الأمن والسلامة','Safety and security'], 'local-laws-and-customs':['القوانين والعادات المحلية','Local laws and customs'], 'entry-requirements':['شروط الدخول','Entry requirements'], health:['الصحة','Health']};
+const ENTRY_STATUSES = {visa_free:['دخول بدون تأشيرة','Visa-free entry'], e_visa:['تأشيرة إلكترونية قبل السفر','e-Visa before travel'], visa_on_arrival:['تأشيرة عند الوصول','Visa on arrival'], visa_required:['تأشيرة مسبقة مطلوبة','Visa required in advance'], eta_required:['تصريح سفر إلكتروني (ETA) مطلوب','Electronic travel authorisation (ETA) required'], special_arrangement:['ترتيبات دخول خاصة','Special entry arrangements'], visa_banned:['الدخول غير مسموح لحاملي جوازك','Entry not permitted for your passport']};
+const advisoryRequests = new Map();
+const loadAdvisory = code => { if (!advisoryRequests.has(code)) advisoryRequests.set(code, publicApiRequest(`reference/countries/${encodeURIComponent(code)}/advisory`).catch(error => { advisoryRequests.delete(code); return String(error?.message) === 'API_404' ? {missing:true} : null; })); return advisoryRequests.get(code); };
+const loadEntryRequirement = async code => { try { return await apiRequest(`countries/${encodeURIComponent(code)}/travel-requirements`); } catch (error) { return {failed:true, needsNationality:String(error?.message).includes('400')}; } };
+const tripCountryCodes = current => [...new Set((current?.destinations || []).slice().sort((a, b) => (a.order || 0) - (b.order || 0)).map(item => item.countryCode).filter(Boolean))];
+const borderKey = current => `${current?.id}|${(current?.destinations || []).map(item => `${item.countryCode}:${item.city}`).join(',')}|${authSession()?.accessToken ? 'in' : 'out'}`;
+/** Areas named in the FCDO warnings section ("• Haret Hraik"), for a short list under the level. */
+const advisoryAreas = advisory => (advisory?.sections?.find(section => section.slug === 'warnings-and-insurance')?.text || '').split('\n').filter(line => line.startsWith('• ')).map(line => line.slice(2)).slice(0, 8);
+async function loadBorderAssessment() {
+  const current = trip(), key = borderKey(current);
+  const codes = tripCountryCodes(current), signedIn = Boolean(authSession()?.accessToken);
+  const countries = await Promise.all(codes.map(async code => ({code, advisory: await loadAdvisory(code), entry: signedIn ? await loadEntryRequirement(code) : null})));
+  if (borderKey(trip()) !== key) return; // the trip changed while loading; the newer call renders
+  const ordered = (current.destinations || []).slice().sort((a, b) => (a.order || 0) - (b.order || 0));
+  const crossings = ordered.slice(1).map((item, index) => [ordered[index], item]).filter(([from, to]) => from.countryCode && to.countryCode && from.countryCode !== to.countryCode).map(([from, to]) => ({from: from.countryCode, to: to.countryCode}));
+  borderAssessment = {countries, crossings};
+  borderAssessmentTripId = key;
   renderBorderAlerts();
+  // Keep the server's own crossing record in step; nothing waits for it.
+  if (current.serverId && signedIn && crossings.length) apiRequest(`trips/${current.serverId}/border-assessment/refresh`, {method:'POST'}).catch(() => {});
+}
+function borderCountryHtml(item, ar) {
+  const name = escapeHtml(countryName(item.code) || item.code);
+  const level = item.advisory?.level ? ADVISORY_LEVELS[item.advisory.level] || ADVISORY_LEVELS.none : null;
+  const advisoryLine = level ? `<p class="advisory-level" data-tone="${level.tone}">${ar ? level.ar : level.en}</p>` : `<p class="border-note">${item.advisory?.missing ? (ar ? 'لا تنشر الخارجية البريطانية نصيحة لهذا البلد.' : 'The UK FCDO publishes no advice for this country.') : (ar ? 'تعذر تحميل النصيحة الرسمية الآن؛ ستُحدَّث تلقائيًا.' : 'Official advice could not be loaded now; it will update automatically.')}</p>`;
+  const areas = advisoryAreas(item.advisory);
+  const areaList = areas.length ? `<details class="advisory-areas"><summary>${ar ? `المناطق المذكورة (${areas.length})` : `Areas named (${areas.length})`}</summary><ul dir="ltr">${areas.map(area => `<li>${escapeHtml(area)}</li>`).join('')}</ul></details>` : '';
+  let entry = '';
+  if (item.entry?.needsNationality) entry = `<p class="border-note">🛂 ${ar ? 'أضف جنسيتك في الملف الشخصي لنعرض شروط الدخول.' : 'Add your nationality in your profile to see entry requirements.'}</p>`;
+  else if (item.entry && !item.entry.failed) {
+    const own = item.entry.nationalityCode && item.entry.nationalityCode === item.code;
+    const label = own ? [ 'أنت مواطن في هذا البلد', 'You are a citizen of this country'] : ENTRY_STATUSES[item.entry.status];
+    entry = label ? `<p class="entry-status" data-status="${escapeHtml(item.entry.status)}">🛂 ${ar ? label[0] : label[1]}${item.entry.sourceUrl && !own ? ` · <a href="${escapeHtml(item.entry.sourceUrl)}" target="_blank" rel="noopener">${ar ? 'المصدر الحكومي' : 'Government source'} ↗</a>` : ''}</p>` : `<p class="border-note">🛂 ${ar ? 'لا تتوفر بيانات دخول لجنسيتك؛ راجع سفارة البلد.' : 'No entry data for your nationality; check with the embassy.'}</p>`;
+  }
+  const source = item.advisory?.sourceUrl ? `<a class="border-alert__source" href="${escapeHtml(item.advisory.sourceUrl)}" target="_blank" rel="noopener">${ar ? 'النصيحة الرسمية كاملة' : 'Full official advice'} ↗</a>` : '';
+  return `<article class="border-alert" data-severity="${level?.tone || 'unknown'}"><div class="border-alert__top"><b>${name}</b></div>${advisoryLine}${areaList}${entry}<div class="border-alert__actions">${source}</div></article>`;
 }
 function renderBorderAlerts() {
   const container = $('#borderAlertsSection'); if (!container) return;
   const current = trip(), ar = state.language === 'ar';
-  if (!current?.serverId || !authSession()?.accessToken) { container.hidden = true; return; }
+  if (!tripCountryCodes(current).length) { container.hidden = true; return; }
   container.hidden = false;
-  if (borderAssessmentTripId !== current.id) {
-    container.innerHTML = `<article class="feature-card"><div class="border-alerts__header"><div><h3>${ar?'تنبيهات الطريق والحدود':'Route & border alerts'}</h3><p>${ar?'جارٍ تحميل التقييم المرتبط بهذه الرحلة…':'Loading the assessment for this trip…'}</p></div></div></article>`;
+  const header = `<div class="border-alerts__header"><div><h3>${ar?'تنبيهات الطريق والحدود':'Route & border alerts'}</h3><p>${ar?'تتحدّث تلقائيًا من النصائح الرسمية للسفر وبيانات التأشيرات كلما تغيّرت وجهات الرحلة.':'Updated automatically from official travel advice and visa data whenever the trip’s destinations change.'}</p></div></div>`;
+  if (borderAssessmentTripId !== borderKey(current)) {
+    container.innerHTML = `<article class="feature-card">${header}<p class="border-note">⏳ ${ar?'جارٍ جلب أحدث النصائح الرسمية…':'Fetching the latest official advice…'}</p></article>`;
     void loadBorderAssessment();
     return;
   }
-  if (borderAssessment?.failed) {
-    container.innerHTML = `<article class="feature-card"><div class="border-alerts__header"><div><h3>${ar?'تنبيهات الطريق والحدود':'Route & border alerts'}</h3><p>${ar?'تعذر تحميل التقييم. تأكد من نشر الـ API ثم أعد المحاولة.':'The assessment could not be loaded. Verify the API deployment and try again.'}</p></div><button class="feature-action" data-refresh-border>${ar?'إعادة المحاولة':'Try again'}</button></div></article>`;
-    wireBorderAlerts(); return;
-  }
-  const crossings = borderAssessment?.crossings || [], alerts = borderAssessment?.alerts || [], acknowledged = new Set(borderAcknowledgements()[current.serverId] || []);
-  const crossingHtml = crossings.length ? `<div class="border-crossings">${crossings.map(crossing => `<span class="border-crossing">${escapeHtml(crossing.departureCountryCode)} → ${escapeHtml(crossing.destinationCountryCode)} · ${borderStatusLabel(crossing.status, ar)}</span>`).join('')}</div>` : `<p class="border-note">${ar?'لا توجد انتقالات دولية مسجلة في هذه الرحلة.':'No international transitions are recorded for this trip.'}</p>`;
-  const alertHtml = alerts.length ? `<div class="border-alerts__list">${alerts.map(alert => {
-    const verified = String(alert.verificationStatus || '').toLowerCase() === 'verified';
-    const source = alert.sourceUrl ? `<a class="border-alert__source" href="${escapeHtml(alert.sourceUrl)}" target="_blank" rel="noopener">${ar?'فتح المصدر':'Open source'} ↗</a>` : '';
-    const checked = acknowledged.has(alert.id);
-    const meta = [alert.affectedCountryCode, alert.sourceProvider, borderFormatDate(alert.lastVerifiedAtUtc)].filter(Boolean).map(escapeHtml).join(' · ');
-    return `<article class="border-alert" data-severity="${escapeHtml(alert.severity)}"><div class="border-alert__top"><b>${escapeHtml(alert.title)}</b><span class="border-status ${verified?'verified':'unknown'}">${borderStatusLabel(verified ? 'verified' : alert.verificationStatus, ar)}</span></div><p>${escapeHtml(alert.description)}</p><small>${meta || (ar?'لا يوجد مصدر موثّق بعد.':'No verified source is available yet.')}</small><div class="border-alert__actions">${source}<button class="feature-action" data-ack-border="${escapeHtml(alert.id)}">${checked ? (ar?'تم الاطلاع':'Acknowledged') : (ar?'اطلعت على التنبيه':'Acknowledge')}</button></div></article>`;
-  }).join('')}</div>` : `<p class="border-note">${ar?'لا توجد تنبيهات حدود حالياً.':'There are no border alerts at this time.'}</p>`;
-  container.innerHTML = `<article class="feature-card"><div class="border-alerts__header"><div><h3>${ar?'تنبيهات الطريق والحدود':'Route & border alerts'}</h3><p>${ar?'تعرض النتائج الموثقة فقط؛ «يحتاج تحقق» ليست موافقة على الدخول.':'Only verified results are decisive; “Needs verification” is not entry approval.'}</p></div><button class="feature-action" data-refresh-border>${ar?'تحديث التقييم':'Refresh assessment'}</button></div>${crossingHtml}${alertHtml}</article>`;
-  wireBorderAlerts();
-}
-function wireBorderAlerts() {
-  $('[data-refresh-border]')?.addEventListener('click', async event => { event.currentTarget.disabled = true; await loadBorderAssessment({refresh:true}); });
-  document.querySelectorAll('[data-ack-border]').forEach(button => button.addEventListener('click', () => {
-    const current = trip(); const ids = new Set(borderAcknowledgements()[current.serverId] || []); ids.add(button.dataset.ackBorder); borderAcknowledgements()[current.serverId] = [...ids]; save(); renderBorderAlerts();
-  }));
+  const {countries = [], crossings = []} = borderAssessment || {};
+  const crossingHtml = crossings.length
+    ? `<div class="border-crossings">${crossings.map(crossing => `<span class="border-crossing">🛃 ${escapeHtml(countryName(crossing.from) || crossing.from)} ← ${escapeHtml(countryName(crossing.to) || crossing.to)}</span>`).join('')}</div><p class="border-note">${ar?'تأكد من أن المعبر البري مفتوح ومن ساعات عمله قبل الانطلاق؛ لا يوجد مصدر رسمي حي لحالة المعابر.':'Confirm that the land crossing is open and its hours before setting off; no live official source covers crossings.'}</p>`
+    : `<p class="border-note">${ar?'لا تعبر هذه الرحلة حدودًا دولية.':'This trip does not cross an international border.'}</p>`;
+  const credit = `<p class="map-attribution">${ar?'المصدر: وزارة الخارجية البريطانية (FCDO)، رخصة الحكومة المفتوحة 3.0؛ التأشيرات: Visa Map':'Sources: UK FCDO travel advice, Open Government Licence v3.0; visas: Visa Map'}</p>`;
+  container.innerHTML = `<article class="feature-card">${header}${crossingHtml}<div class="border-alerts__list">${countries.map(item => borderCountryHtml(item, ar)).join('')}</div>${credit}</article>`;
 }
 const adminDashboardHtml = (copy, overview, workers, jobs, countries) => {
   const stat = (label,value) => `<article class="feature-card"><small>${label}</small><h3>${value}</h3></article>`;
@@ -614,22 +626,36 @@ const NEARBY_KINDS = {
   food: {icon:'🍽️', ar:'مطاعم قرب', en:'Restaurants near', mapQuery:'restaurants'},
   medical: {icon:'🏥', ar:'رعاية طبية قرب', en:'Medical care near', mapQuery:'hospital clinic pharmacy'},
   exchange: {icon:'💱', ar:'صرافة قرب', en:'Currency exchange near', mapQuery:'currency exchange'},
-  kids: {icon:'🧒', ar:'أنشطة أطفال قرب', en:'Kids activities near', mapQuery:'kids playground family entertainment'}
+  kids: {icon:'🧒', ar:'أنشطة أطفال قرب', en:'Kids activities near', mapQuery:'kids playground family entertainment'},
+  hotels: {icon:'🏨', ar:'فنادق قرب', en:'Hotels near', mapQuery:'hotels'}
 };
 const NEARBY_SUBTYPES = {
   restaurant:['مطعم','Restaurant'], cafe:['مقهى','Café'], fast_food:['وجبات سريعة','Fast food'],
   hospital:['مستشفى','Hospital'], clinic:['عيادة','Clinic'], doctors:['طبيب','Doctor'], pharmacy:['صيدلية','Pharmacy'],
   bureau_de_change:['صرافة','Exchange office'], bank:['بنك','Bank'],
-  playground:['ملعب أطفال','Playground'], amusement_arcade:['صالة ألعاب','Arcade'], water_park:['حديقة مائية','Water park'], theme_park:['مدينة ملاهٍ','Theme park'], zoo:['حديقة حيوانات','Zoo'], aquarium:['أحواض مائية','Aquarium']
+  playground:['ملعب أطفال','Playground'], amusement_arcade:['صالة ألعاب','Arcade'], water_park:['حديقة مائية','Water park'], theme_park:['مدينة ملاهٍ','Theme park'], zoo:['حديقة حيوانات','Zoo'], aquarium:['أحواض مائية','Aquarium'],
+  hotel:['فندق','Hotel'], hostel:['نُزل','Hostel'], guest_house:['بيت ضيافة','Guest house'], motel:['موتيل','Motel'], apartment:['شقة فندقية','Serviced apartment']
 };
 function nearbyServiceCard(place, copy) {
   const subtype = (NEARBY_SUBTYPES[place.subtype] || [place.subtype, place.subtype])[copy ? 0 : 1];
   const distance = place.distanceKm < 1 ? `${Math.round(place.distanceKm * 1000)} ${copy ? 'م' : 'm'}` : `${place.distanceKm.toFixed(1)} ${copy ? 'كم' : 'km'}`;
   const details = [subtype, place.cuisine ? place.cuisine.replaceAll(';', '، ').replaceAll('_', ' ') : '', distance].filter(Boolean).join(' · ');
+  const stars = place.stars ? `<span class="nearby-stars" aria-label="${place.stars} ${copy?'نجوم':'stars'}">${'★'.repeat(place.stars)}</span>` : '';
+  const price = nearbyPriceHtml(place, copy);
   const hours = place.openingHours ? `<small dir="ltr" class="nearby-hours">🕒 ${escapeHtml(place.openingHours)}</small>` : '';
   const phone = place.phone ? `<a class="medical-map-link" href="tel:${escapeHtml(place.phone.split(';')[0].replace(/[^\d+]/g, ''))}">📞 ${copy ? 'اتصال' : 'Call'}</a>` : '';
   const website = place.website ? `<a class="medical-map-link" target="_blank" rel="noopener nofollow" href="${escapeHtml(place.website)}">🌐 ${copy ? 'الموقع' : 'Website'}</a>` : '';
-  return `<article class="restaurant-card"><div><strong>${escapeHtml(place.name || subtype)}</strong><small>${escapeHtml(details)}</small>${hours}</div><div class="restaurant-meta">${phone}${website}<a class="medical-map-link" target="_blank" rel="noopener" href="${escapeHtml(place.mapsUrl)}">🗺️ ${copy ? 'الخريطة' : 'Map'}</a></div></article>`;
+  return `<article class="restaurant-card"><div><strong>${escapeHtml(place.name || subtype)} ${stars}</strong><small>${escapeHtml(details)}</small>${price}${hours}</div><div class="restaurant-meta">${phone}${website}<a class="medical-map-link" target="_blank" rel="noopener" href="${escapeHtml(place.mapsUrl)}">🗺️ ${copy ? 'الخريطة' : 'Map'}</a></div></article>`;
+}
+const PRICE_UNITS = {meal:['للوجبة','per meal'], drink:['للمشروب','per drink'], night:['لليلة','per night'], visit:['للزيارة','per visit']};
+/** An indicative range in the local currency (and USD), or what the map says about entry fees. */
+function nearbyPriceHtml(place, copy) {
+  const price = place.price;
+  if (!price) return place.fee === false ? `<small class="nearby-price">🆓 ${copy?'الدخول مجاني حسب الخريطة':'Free entry, per the map'}</small>` : place.fee ? `<small class="nearby-price">🎟️ ${copy?'الدخول برسوم':'Paid entry'}</small>` : '';
+  const number = value => Number(value).toLocaleString(copy ? 'ar' : 'en', {maximumFractionDigits: value < 10 ? 1 : 0});
+  const usd = price.currency === 'USD' ? '' : ` <span dir="ltr">(≈ $${price.minUsd}–${price.maxUsd})</span>`;
+  const unit = (PRICE_UNITS[price.unit] || ['', ''])[copy ? 0 : 1];
+  return `<small class="nearby-price">💲 ${copy?'تقديري':'Estimate'}: <b dir="ltr">${number(price.min)}–${number(price.max)} ${escapeHtml(price.currency)}</b>${usd} ${unit}</small>`;
 }
 /** Nearby places from OpenStreetMap (stored by the API); falls back to map searches when the API has nothing or the stop has no coordinates. */
 async function openNearbyServices(index, kind, fallback) {
@@ -647,7 +673,8 @@ async function openNearbyServices(index, kind, fallback) {
   const notice = kind === 'medical'
     ? (copy ? 'في حالة طارئة اتصل بالإسعاف المحلي فورًا. تأكد من ساعات العمل والتغطية قبل الذهاب.' : 'In an emergency call local emergency services. Confirm hours and coverage before going.')
     : (copy ? 'بيانات مجتمعية من OpenStreetMap وقد لا تكون محدّثة؛ افتح الخريطة لرؤية التقييمات وتأكد من ساعات العمل.' : 'Community data from OpenStreetMap that may be out of date; open the map for ratings and confirm hours.');
-  $('#modalDescription').innerHTML = `${cards}<div class="kids-actions"><a class="feature-action" target="_blank" rel="noopener" href="${escapeHtml(nearbyMapsUrl(info.mapQuery, item))}">🗺️ ${copy ? 'شاهد الكل على Google Maps' : 'See all on Google Maps'}</a></div><p class="restaurant-notice">ⓘ ${notice}</p><p class="map-attribution">© <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></p>`;
+  const priceNote = result.places.some(place => place.price) ? `<p class="restaurant-notice">💲 ${copy ? 'الأسعار تقديرية: سعر نموذجي لهذا النوع من الأماكن معدّل حسب مستوى الأسعار في البلد (البنك الدولي)، وليست سعر المكان نفسه. تحقق من السعر الفعلي قبل الحجز.' : 'Prices are estimates: a typical price for this kind of place scaled to the country’s price level (World Bank), not this place’s own price. Check the actual price before booking.'}</p>` : '';
+  $('#modalDescription').innerHTML = `${cards}<div class="kids-actions"><a class="feature-action" target="_blank" rel="noopener" href="${escapeHtml(nearbyMapsUrl(info.mapQuery, item))}">🗺️ ${copy ? 'شاهد الكل على Google Maps' : 'See all on Google Maps'}</a></div><p class="restaurant-notice">ⓘ ${notice}</p>${priceNote}<p class="map-attribution">© <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></p>`;
 }
 function stopKidsGuide(stop) { const guides = {'ساحة الجمهورية':'نافورات الساحة والمشي القصير حولها مناسبان للعائلة. اختر وقتًا هادئًا، واجعل نقطة الالتقاء واضحة قبل بدء الاستكشاف.','سوق فيرنيستاج':'يمكن للأطفال مشاهدة الحرف والهدايا، مع إبقائهم قريبين منك في الممرات المزدحمة.','مجمع الكاسكيد':'مساحة مفتوحة ومنحوتات ممتعة للمشاهدة؛ اصعدوا تدريجيًا وخذوا استراحة في المقهى القريب.','بحيرة سيفان':'نزهة قصيرة وتصوير بجانب البحيرة مع مراقبة الأطفال قرب الماء والالتزام بالطقس المناسب.','شارع ديليجان القديم':'جولة خفيفة بين الحرف والمقاهي؛ يمكن تحويلها إلى لعبة بحث عن تذكار صغير.'}; const key=Object.keys(guides).find(name=>stop.name.includes(name)); return key ? guides[key] : 'اقتراح ديمو: اختر نشاطًا قصيرًا مناسبًا للعائلة قرب هذه المحطة، وتحقق من ساعات العمل والملاءمة العمرية قبل الذهاب.'; }
 function kidsPlaces(stop) { const yerevan=/يريفان|الجمهورية|فيرنيستاج|الكاسكيد|ماتناداران|Republica/.test(`${stop.name} ${stop.detail}`); if (!yerevan) return [{kind:'activity',name:'أنشطة أطفال قرب المحطة',note:'نتائج مخصّصة للمكان الذي اخترته.',price:'السعر يظهر قبل الحجز',query:'kids activities'},{kind:'activity',name:'مركز ألعاب داخلي قريب',note:'خيار مناسب للطقس البارد أو الماطر.',price:'تحقق من السعر',query:'indoor play center'},{kind:'park',name:'حديقة عائلية قريبة',note:'مساحة مفتوحة للعب والاستراحة.',price:'غالبًا مجانًا',query:'family park'},{kind:'park',name:'ملعب أطفال قريب',note:'قارن الصور والتقييمات قبل الذهاب.',price:'غالبًا مجانًا',query:'playground'}]; return [{kind:'activity',name:'Yerevan Park',note:'مدينة ألعاب عائلية كبيرة.',price:'≈ $28–40 للفرد',query:'Yerevan Park Armenia'},{kind:'activity',name:'Yeraz Park',note:'ألعاب وأنشطة قصيرة للأطفال.',price:'≈ $7–15 للنشاط',query:'Yeraz Park Yerevan'},{kind:'activity',name:'PlayLab — Dalma Garden Mall',note:'مركز ألعاب داخلي للأطفال.',price:'≈ $6–15 للفرد',query:'PlayLab Dalma Garden Mall Yerevan'},{kind:'activity',name:'Port88 Play Zone',note:'ألعاب تفاعلية ومنطقة ترفيه.',price:'≈ $17–22 للفرد',query:'Port88 Yerevan play zone'},{kind:'park',name:'Republic Square Dancing Fountains',note:'نافورات مسائية مناسبة للمشي العائلي.',price:'مجانًا',query:'Republic Square Dancing Fountains Yerevan'},{kind:'park',name:'Victory Park',note:'حديقة واسعة مع ألعاب وإطلالة.',price:'الدخول مجانًا · الألعاب منفصلة',query:'Victory Park Yerevan'},{kind:'park',name:'Yerevan 2800th Anniversary Park',note:'حديقة هادئة ومساحات مفتوحة.',price:'مجانًا',query:'Yerevan 2800th Anniversary Park'},{kind:'park',name:'Circular Park Playground',note:'ملعب ومساحة خضراء للعائلة.',price:'مجانًا',query:'Circular Park playground Yerevan'}]; }
@@ -655,14 +682,16 @@ function showStopKidsGuide(index, expanded=false) { const item = trip().stops[se
 function medicalOptions(stop) { const yerevan=/يريفان|الجمهورية|فيرنيستاج|الكاسكيد|ماتناداران|Republica/.test(`${stop.name} ${stop.detail}`); const options=yerevan ? [{name:'Erebuni Medical Center',note:'مركز متعدد التخصصات في يريفان',price:'≈ 10,000–25,000 ֏ للاستشارة'},{name:'Izmirlian Medical Center',note:'مركز طبي مع قائمة أسعار منشورة',price:'≈ 10,000–25,000 ֏ للاستشارة'}] : [{name:'مستشفيات قريبة',note:'اختر الأقرب والمفتوح الآن، وتأكد من قسم الطوارئ',price:'تحقق من السعر',query:'hospital'},{name:'صيدليات قريبة',note:'للأدوية والاستشارات البسيطة',price:'تحقق من السعر',query:'pharmacy'}]; return options.map(option=>({...option,mapUrl:nearbyMapsUrl(option.query||option.name,stop)})); }
 function openMedicalCenters(index) { const item=trip().stops[selectedDay]?.[index]; if (!item) return; const copy=state.language==='ar'; const cards=medicalOptions(item).map(option=>`<article class="restaurant-card medical-card"><div><strong>${escapeHtml(option.name)}</strong><small>${escapeHtml(option.note)}</small></div><div class="restaurant-meta"><b>${escapeHtml(option.price)}</b><a class="medical-map-link" target="_blank" rel="noopener" href="${escapeHtml(option.mapUrl)}">🗺️ ${copy?'افتح الخريطة':'Open map'}</a></div></article>`).join(''); const notice=isArmeniaTrip()?(copy?'الأسعار نطاق تقريبي لاستشارة فقط وليست عرضًا طبيًا أو سعرًا مؤكدًا؛ أكّد التكلفة والتغطية والتوفر مباشرةً قبل الذهاب.':'Prices are consultation-only estimates, not a medical quote; confirm cost, coverage, and availability directly before going.'):(copy?'في حالة طارئة اتصل بالإسعاف المحلي فورًا. تأكد من ساعات العمل والتغطية قبل الذهاب.':'In an emergency call local emergency services. Confirm hours and coverage before going.'); openModal({title:copy?`🏥 أفضل خيارين طبيين قرب ${item.name}`:`🏥 Two medical options near ${item.name}`,descriptionHtml:`<div class="restaurant-list">${cards}</div><p class="restaurant-notice">ⓘ ${notice}</p>`,fields:[],submitLabel:copy?'فهمت':'Got it',onSubmit:()=>{}}); }
 function openExchangePlaces(index) { const item=trip().stops[selectedDay]?.[index]; if (!item) return; const copy=state.language==='ar'; const options=[{name:copy?'محلات صرافة قريبة':'Nearby exchange offices',note:copy?'ابحث عن الأسعار وساعات العمل قرب محطتك.':'Compare displayed rates and opening hours near this stop.',query:'currency exchange'},{name:copy?'بنك مع خدمة صرافة':'Bank branch with exchange',note:copy?'خيار ثانٍ للمقارنة قبل تبديل العملة.':'A second option to compare before exchanging.',query:'bank currency exchange'}]; const cards=options.map(option=>`<article class="restaurant-card exchange-card"><div><strong>${escapeHtml(option.name)}</strong><small>${escapeHtml(option.note)}</small></div><div class="restaurant-meta"><a class="medical-map-link" target="_blank" rel="noopener" href="${nearbyMapsUrl(option.query,item)}">🗺️ ${copy?'افتح الخريطة':'Open map'}</a></div></article>`).join(''); const notice=copy?'لا يعرض النموذج أسعار صرف مباشرة. قارن سعر الشراء والبيع والعمولة في المكان قبل إتمام العملية.':'This prototype does not show live exchange rates. Compare buy/sell rates and fees at the venue before exchanging.'; openModal({title:copy?`💱 صرافة قرب ${item.name}`:`💱 Currency exchange near ${item.name}`,descriptionHtml:`<div class="restaurant-list">${cards}</div><p class="restaurant-notice">ⓘ ${notice}</p>`,fields:[],submitLabel:copy?'فهمت':'Got it',onSubmit:()=>{}}); }
-function openTripSafety() {
-  const copy = state.language === 'ar';
-  const isArmenia = /armenia|أرمينيا|ارمينيا/i.test(`${trip().country} ${trip().name}`);
-  const title = copy ? `⚠️ تنبيهات رحلة ${trip().name}` : `⚠️ Safety notes for ${trip().name}`;
-  const officialLinks = isArmenia
-    ? `<div class="kids-actions"><a class="feature-action" target="_blank" rel="noopener" href="https://www.gov.uk/foreign-travel-advice/armenia/warnings-and-insurance">${copy?'تنبيه FCDO الرسمي':'Official FCDO advisory'}</a><a class="feature-action" target="_blank" rel="noopener" href="https://travel.state.gov/en/international-travel/travel-advisories/armenia.html">${copy?'تنبيه وزارة الخارجية الأميركية':'U.S. State Department advisory'}</a></div>`
-    : `<div class="kids-actions"><a class="feature-action" target="_blank" rel="noopener" href="https://www.gov.uk/foreign-travel-advice">${copy?'تحقق من تنبيهات السفر الرسمية':'Check official travel advisories'}</a></div>`;
-  const rules = isArmenia
+/** Trip alerts: official FCDO advice for each country of the trip, summarised in the UI language with the full sections behind it. */
+async function openTripSafety() {
+  const copy = state.language === 'ar', current = trip();
+  const isArmenia = /armenia|أرمينيا|ارمينيا/i.test(`${current.country} ${current.name}`) || tripCountryCodes(current).includes('AM');
+  const title = copy ? `⚠️ تنبيهات رحلة ${current.name}` : `⚠️ Safety notes for ${current.name}`;
+  openModal({title, descriptionHtml:`<p class="nearby-loading">⏳ ${copy?'نجلب النصائح الرسمية لكل دولة في رحلتك…':'Fetching official advice for each country on your trip…'}</p>`, fields:[], submitLabel:copy?'فهمت':'I understand', onSubmit:()=>{}});
+  const codes = tripCountryCodes(current);
+  const advisories = await Promise.all(codes.map(async code => ({code, advisory: await loadAdvisory(code)})));
+  if ($('#modalTitle')?.textContent !== title || $('#modalBackdrop')?.hidden) return;
+  const armeniaRules = isArmenia
     ? (copy ? [
       '<strong>المناطق التي تُتجنب:</strong> لا تقترب من مسافة ٥ كم من كامل الحدود الشرقية مع أذربيجان، ولا تسلك طريق M16/H26 بين إيجيڤان ونويمبيريان؛ تأكد من المسار قبل الانطلاق.',
       '<strong>الحدود والمشي:</strong> لا تمشِ أو تقُد خارج الطرق قرب الحدود؛ قد لا تُظهر الخرائط أو GPS الحدود بدقة، وقد توجد مناطق مقيّدة أو مخلفات حرب.',
@@ -674,19 +703,19 @@ function openTripSafety() {
       '<strong>Prohibited conduct:</strong> Do not photograph military bases, equipment, or installations. Illegal drugs and cannabis/CBD/THC products are prohibited, including products prescribed elsewhere.',
       '<strong>In cities and on roads:</strong> Avoid demonstrations and watch valuables. Avoid driving outside towns after dark where possible; road conditions and lighting can be poor, and mountain travel needs weather and route checks.'
     ])
-    : (copy ? [
-      '<strong>راجع المصدر الرسمي:</strong> قواعد المناطق المقيّدة والقوانين تختلف حسب بلد وجهتك وقد تتغير بسرعة.',
-      '<strong>الحدود والطرق:</strong> لا تدخل مناطق حدودية أو عسكرية أو مسارات مغلقة من دون تحقق رسمي محلي.',
-      '<strong>المحظورات:</strong> راجع قيود التصوير، الأدوية، القيادة، والطائرات المسيّرة قبل السفر.',
-      '<strong>الواقع المحلي:</strong> راقب الطقس والطرق والتنبيهات المحلية يوميًا، خصوصًا قبل الرحلات البعيدة أو الجبلية.'
-    ] : [
-      '<strong>Check an official source:</strong> Restricted areas and laws vary by destination and can change quickly.',
-      '<strong>Borders and roads:</strong> Do not enter border, military, or closed areas without official local verification.',
-      '<strong>Restrictions:</strong> Review rules on photography, medication, driving, and drones before travelling.',
-      '<strong>Local conditions:</strong> Check weather, roads, and local alerts daily, especially for remote or mountain travel.'
-    ]);
-  const notice = copy ? 'هذه تنبيهات توعوية للنموذج وليست بديلًا عن التنبيهات الحية أو تعليمات السلطات. افتح المصدر الرسمي في يوم السفر أيضًا.' : 'These are prototype safety prompts, not a substitute for live advisories or local authority instructions. Recheck the official source on your travel day.';
-  openModal({title,descriptionHtml:`<div class="restaurant-list">${rules.map((rule,index)=>`<article class="restaurant-card ${index===0?'medical-card':''}"><div><strong>${index===0?'📍':index===1?'🥾':index===2?'📷':'🛣️'} ${copy?['أماكن تحتاج تجنبًا','التنقل قرب الحدود','قوانين وأشياء ممنوعة','سلامة يومية'][index]:['Areas to avoid','Border movement','Rules and prohibitions','Daily safety'][index]}</strong><small>${rule}</small></div></article>`).join('')}</div>${officialLinks}<p class="restaurant-notice">ⓘ ${notice}</p>`,fields:[],submitLabel:copy?'فهمت':'I understand',onSubmit:()=>{}});
+    : [];
+  const countryCards = advisories.map(({code, advisory}) => {
+    const name = escapeHtml(countryName(code) || code);
+    if (!advisory || advisory.missing) return `<article class="restaurant-card"><div><strong>🌍 ${name}</strong><small>${advisory?.missing ? (copy?'لا تنشر الخارجية البريطانية نصيحة لهذا البلد؛ راجع سفارة بلدك.':'The UK FCDO publishes no advice for this country; check with your embassy.') : (copy?'تعذر تحميل النصيحة الرسمية الآن؛ افتح المصدر الرسمي.':'Official advice could not be loaded now; open the official source.')}</small></div></article>`;
+    const level = ADVISORY_LEVELS[advisory.level] || ADVISORY_LEVELS.none;
+    const areas = advisoryAreas(advisory);
+    const sections = advisory.sections.map(section => `<details class="advisory-section"><summary>${(ADVISORY_SECTIONS[section.slug] || [section.title, section.title])[copy ? 0 : 1]}</summary><div dir="ltr" class="advisory-text">${escapeHtml(section.text).replaceAll('\n', '<br>')}</div></details>`).join('');
+    const updated = advisory.publishedAtUtc ? new Intl.DateTimeFormat(copy?'ar':'en', {dateStyle:'medium'}).format(new Date(advisory.publishedAtUtc)) : '';
+    return `<article class="restaurant-card ${level.tone === 'critical' || level.tone === 'warning' ? 'medical-card' : ''}"><div><strong>${level.tone === 'ok' ? '✅' : level.tone === 'caution' ? '⚠️' : '⛔'} ${name}</strong><p class="advisory-level" data-tone="${level.tone}">${copy ? level.ar : level.en}</p>${areas.length ? `<details class="advisory-areas"><summary>${copy ? `المناطق المذكورة (${areas.length})` : `Areas named (${areas.length})`}</summary><ul dir="ltr">${areas.map(area => `<li>${escapeHtml(area)}</li>`).join('')}</ul></details>` : ''}${sections}<small>${copy?'آخر تحديث رسمي':'Last official update'}: ${escapeHtml(updated)} · <a href="${escapeHtml(advisory.sourceUrl)}" target="_blank" rel="noopener">${copy?'المصدر الرسمي':'Official source'} ↗</a></small></div></article>`;
+  }).join('');
+  const armeniaHtml = armeniaRules.length ? `<article class="restaurant-card"><div><strong>📝 ${copy?'ملخص بالعربية لأرمينيا':'Armenia summary'}</strong>${armeniaRules.map(rule => `<small>${rule}</small>`).join('')}</div></article>` : '';
+  const notice = copy ? 'النصائح من وزارة الخارجية البريطانية (FCDO) وتُحدَّث تلقائيًا كل 12 ساعة؛ النص الكامل بالإنجليزية كما نشره المصدر. هي ليست بديلًا عن تعليمات السلطات المحلية، فراجعها يوم السفر أيضًا.' : 'Advice from the UK Foreign, Commonwealth & Development Office (FCDO), refreshed automatically every 12 hours. It does not replace local authority instructions; check again on your travel day.';
+  $('#modalDescription').innerHTML = `<div class="restaurant-list">${countryCards}${armeniaHtml}</div><p class="restaurant-notice">ⓘ ${notice}</p><p class="map-attribution">${copy?'يحتوي على معلومات قطاع عام مرخّصة بموجب رخصة الحكومة المفتوحة 3.0':'Contains public sector information licensed under the Open Government Licence v3.0'}</p>`;
 }
 function stopFoodGuide(stop) {
   if (stop.foodGuide) return stop.foodGuide;
@@ -729,17 +758,33 @@ function stopFoodOptions(stop) {
   ];
   return byPlace.find(group => group.match.test(stop.name))?.options || [{name:state.language==='ar'?'مطاعم قريبة من المحطة':'Restaurants near this stop',rating:state.language==='ar'?'افتح الخريطة':'Open the map',price:state.language==='ar'?'تحقق من الأسعار':'Check prices',note:stopFoodGuide(stop),query:'restaurants',generic:true}];
 }
+/** Religious sites get the icon of their kind: 🛐 renders as a sun-like glyph on Windows and says nothing about the place. */
+function stopIcon(stop) {
+  const icon = stop?.icon || '📍';
+  if (icon !== '🛐') return icon;
+  const name = `${stop.name || ''} ${stop.detail || ''} ${stop.mapQuery || ''}`;
+  if (/جامع|مسجد|mosque|masjid|cami/i.test(name)) return '🕌';
+  if (/كنيس[ةه]|كاتدرائي|(^|\s)دير(\s|$)|church|cathedral|monastery|chapel|basilica/i.test(name)) return '⛪';
+  if (/(^|\s)كنيس(\s|$)|synagogue/i.test(name)) return '🕍';
+  return '🕌';
+}
+function showStopHotelsFallback(index) {
+  const item = trip().stops[selectedDay]?.[index]; if (!item) return;
+  const copy = state.language === 'ar';
+  openModal({title:`🏨 ${copy?'فنادق قرب':'Hotels near'} ${item.name}`, descriptionHtml:`<p>${copy?'لا تتوفر بيانات الفنادق لهذه المحطة الآن. افتح الخريطة لرؤية الفنادق القريبة مع أسعارها وتقييماتها.':'Hotel data is not available for this stop right now. Open the map to see nearby hotels with prices and ratings.'}</p><div class="kids-actions"><a class="feature-action" target="_blank" rel="noopener" href="${escapeHtml(nearbyMapsUrl('hotels', item))}">🗺️ ${copy?'فنادق قريبة على Google Maps':'Nearby hotels on Google Maps'}</a></div>`, fields:[], submitLabel:copy?'إغلاق':'Close', onSubmit:()=>{}});
+}
 function showStopFoodGuide(index) { const item = trip().stops[selectedDay]?.[index]; if (!item) return; const copy = state.language === 'ar'; const options = stopFoodOptions(item); const dietary = state.profile.dietaryPreferences?.length ? `<p class="food-preferences">🌿 ${copy?'تفضيلاتك:':'Your preferences:'} ${escapeHtml(state.profile.dietaryPreferences.join('، '))}</p>` : ''; const cards = options.map(option => `<article class="restaurant-card"><div><strong>${escapeHtml(option.name)}</strong><small>${escapeHtml(option.note)}</small></div><div class="restaurant-meta"><b>${escapeHtml(option.rating)}</b><span>${escapeHtml(option.price)}</span><a class="medical-map-link" target="_blank" rel="noopener" href="${nearbyMapsUrl(option.query||option.name,item)}">🗺️ ${copy?'الخريطة':'Map'}</a></div></article>`).join(''); const allMapUrl=nearbyMapsUrl('restaurants',item); const actions=`<div class="kids-actions"><a class="feature-action" target="_blank" rel="noopener" href="${allMapUrl}">🗺️ ${copy?'شاهد المطاعم القريبة على Maps':'View nearby restaurants on Maps'}</a></div>`; const notice = options.some(option => option.generic) ? (copy ? 'افتح الخريطة لرؤية المطاعم حول هذه المحطة مع تقييماتها وساعات عملها.' : 'Open the map to see restaurants around this stop with their ratings and hours.') : (copy ? 'بيانات ديمو مستندة إلى لقطات قوائم حديثة؛ راجع ساعات العمل والقائمة والتقييم قبل الذهاب.' : 'Prototype data based on recent listing snapshots; verify hours, menu, and rating before visiting.'); openModal({title:copy?`🍽️ أين آكل قرب ${item.name}؟`:`🍽️ Where to eat near ${item.name}?`,descriptionHtml:`${dietary}<div class="restaurant-list">${cards}</div>${actions}<p class="restaurant-notice">ⓘ ${notice}</p>`,fields:[],submitLabel:copy?'فهمت':'Got it',onSubmit:()=>{}}); }
 
 function renderStops() {
   const items = trip().stops[selectedDay] || [];
-  $('#route').innerHTML = items.length ? items.map((item,index) => `<div class="stop"><span class="time">${escapeHtml(formatItineraryTime(item.time))}</span><button type="button" class="place place-button ${index===activeMapStop?'selected-stop':''}" data-map-stop="${index}">${item.photo ? `<img class="place-photo" src="${escapeHtml(item.photo)}" alt="${escapeHtml(item.name)}">` : ''}<strong>${escapeHtml(item.name)}${item.stay ? ` <b class="stay-badge">${state.language==='ar'?'إقامة':'Stay'}</b>` : ''}</strong><small>${escapeHtml(item.detail || '')}</small>${index ? `<em class="travel-time">↔ ${escapeHtml(item.travelFromPrevious || (state.language==='ar'?'١٠ دقائق تقريبًا':'About 10 min'))}</em>` : `<em class="travel-time start">● ${escapeHtml(item.travelFromPrevious || (state.language==='ar'?'بداية اليوم':'Day start'))}</em>`}<span class="tag">${escapeHtml(item.length || t('addDetail'))}</span></button><span class="place-icon">${escapeHtml(item.icon || '📍')}</span><div class="stop-actions"><button type="button" class="stop-details" data-stop-details="${index}">ⓘ ${state.language==='ar'?'عن المنطقة':'About area'}</button><button type="button" class="stop-details food-details" data-stop-food="${index}">🍽️ ${state.language==='ar'?'أين آكل؟':'Where to eat?'}</button><button type="button" class="stop-details kids-details" data-stop-kids="${index}">🧒 ${state.language==='ar'?'ألعاب أطفال':'Kids'}</button><button type="button" class="stop-details medical-details" data-stop-medical="${index}">🏥 ${state.language==='ar'?'مراكز طبية':'Medical'}</button><button type="button" class="stop-details exchange-details" data-stop-exchange="${index}">💱 ${state.language==='ar'?'صرافة':'Exchange'}</button><button type="button" class="stop-details" data-stop-edit="${index}">✎ ${state.language==='ar'?'تعديل':'Edit'}</button><button type="button" class="stop-details" data-stop-duplicate="${index}">⧉</button><button type="button" class="stop-details" data-stop-up="${index}" ${index?'':'disabled'}>↑</button><button type="button" class="stop-details" data-stop-down="${index}" ${index<items.length-1?'':'disabled'}>↓</button><button type="button" class="stop-details delete-stop" data-stop-delete="${index}">×</button></div></div>`).join('') : `<p style="color:var(--muted);font-size:13px;padding:10px 0">${t('empty')}</p>`;
+  $('#route').innerHTML = items.length ? items.map((item,index) => `<div class="stop"><span class="time">${escapeHtml(formatItineraryTime(item.time))}</span><button type="button" class="place place-button ${index===activeMapStop?'selected-stop':''}" data-map-stop="${index}">${item.photo ? `<img class="place-photo" src="${escapeHtml(item.photo)}" alt="${escapeHtml(item.name)}">` : ''}<strong>${escapeHtml(item.name)}${item.stay ? ` <b class="stay-badge">${state.language==='ar'?'إقامة':'Stay'}</b>` : ''}</strong><small>${escapeHtml(item.detail || '')}</small>${index ? `<em class="travel-time">↔ ${escapeHtml(item.travelFromPrevious || (state.language==='ar'?'١٠ دقائق تقريبًا':'About 10 min'))}</em>` : `<em class="travel-time start">● ${escapeHtml(item.travelFromPrevious || (state.language==='ar'?'بداية اليوم':'Day start'))}</em>`}<span class="tag">${escapeHtml(item.length || t('addDetail'))}</span></button><span class="place-icon">${escapeHtml(stopIcon(item))}</span><div class="stop-actions"><button type="button" class="stop-details" data-stop-details="${index}">ⓘ ${state.language==='ar'?'عن المنطقة':'About area'}</button><button type="button" class="stop-details food-details" data-stop-food="${index}">🍽️ ${state.language==='ar'?'أين آكل؟':'Where to eat?'}</button><button type="button" class="stop-details kids-details" data-stop-kids="${index}">🧒 ${state.language==='ar'?'ألعاب أطفال':'Kids'}</button><button type="button" class="stop-details medical-details" data-stop-medical="${index}">🏥 ${state.language==='ar'?'مراكز طبية':'Medical'}</button><button type="button" class="stop-details exchange-details" data-stop-exchange="${index}">💱 ${state.language==='ar'?'صرافة':'Exchange'}</button><button type="button" class="stop-details hotel-details" data-stop-hotels="${index}">🏨 ${state.language==='ar'?'فنادق':'Hotels'}</button><button type="button" class="stop-details" data-stop-edit="${index}">✎ ${state.language==='ar'?'تعديل':'Edit'}</button><button type="button" class="stop-details" data-stop-duplicate="${index}">⧉</button><button type="button" class="stop-details" data-stop-up="${index}" ${index?'':'disabled'}>↑</button><button type="button" class="stop-details" data-stop-down="${index}" ${index<items.length-1?'':'disabled'}>↓</button><button type="button" class="stop-details delete-stop" data-stop-delete="${index}">×</button></div></div>`).join('') : `<p style="color:var(--muted);font-size:13px;padding:10px 0">${t('empty')}</p>`;
   document.querySelectorAll('[data-map-stop]').forEach(button => button.addEventListener('click', () => focusMapStop(Number(button.dataset.mapStop))));
   document.querySelectorAll('[data-stop-details]').forEach(button => button.addEventListener('click', () => showStopGuide(Number(button.dataset.stopDetails))));
   document.querySelectorAll('[data-stop-food]').forEach(button => button.addEventListener('click', () => openNearbyServices(Number(button.dataset.stopFood), 'food', showStopFoodGuide)));
   document.querySelectorAll('[data-stop-kids]').forEach(button => button.addEventListener('click', () => openNearbyServices(Number(button.dataset.stopKids), 'kids', index => showStopKidsGuide(index))));
   document.querySelectorAll('[data-stop-medical]').forEach(button => button.addEventListener('click', () => openNearbyServices(Number(button.dataset.stopMedical), 'medical', openMedicalCenters)));
   document.querySelectorAll('[data-stop-exchange]').forEach(button => button.addEventListener('click', () => openNearbyServices(Number(button.dataset.stopExchange), 'exchange', openExchangePlaces)));
+  document.querySelectorAll('[data-stop-hotels]').forEach(button => button.addEventListener('click', () => openNearbyServices(Number(button.dataset.stopHotels), 'hotels', showStopHotelsFallback)));
   const updateStops=()=>{save();renderTrip();if(activeView==='intelligence')showView('intelligence');};
   document.querySelectorAll('[data-stop-duplicate]').forEach(button=>button.addEventListener('click',()=>{itineraryManager.duplicate(trip(),selectedDay,Number(button.dataset.stopDuplicate));updateStops();}));
   document.querySelectorAll('[data-stop-up],[data-stop-down]').forEach(button=>button.addEventListener('click',()=>{const from=Number(button.dataset.stopUp ?? button.dataset.stopDown),to=button.dataset.stopUp!==undefined?from-1:from+1;itineraryManager.move(trip(),selectedDay,from,selectedDay,to);updateStops();}));
@@ -899,7 +944,7 @@ function translate() {
   updateConnectionStatus();
   renderDays(); renderStops(); renderBudget();
   renderBorderAlerts();
-  if (borderAssessmentTripId !== trip().id) void loadBorderAssessment();
+  if (borderAssessmentTripId !== borderKey(trip())) void loadBorderAssessment();
   if (activeView !== 'home') showView(activeView);
 }
 function renderTrip() {
@@ -909,7 +954,7 @@ function renderTrip() {
   $('.dates').textContent = formatTripDateRange();
   renderRouteMap(); renderDays(); renderStops(); renderBudget();
   renderBorderAlerts();
-  if (borderAssessmentTripId !== trip().id) void loadBorderAssessment();
+  if (borderAssessmentTripId !== borderKey(trip())) void loadBorderAssessment();
 }
 function intelligenceSnapshot() { const analysis=analyzeTrip(trip()), score=scoreTrip(trip(),analysis); return {analysis,score}; }
 function intelligenceLabel(score, copy) { const labels={Excellent:copy?'ممتاز':'Excellent',Good:copy?'جيد':'Good','Needs Improvement':copy?'يحتاج تحسين':'Needs Improvement','Needs Attention':copy?'يحتاج اهتمام':'Needs Attention'}; return labels[score.classification]; }
