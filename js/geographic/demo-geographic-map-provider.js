@@ -7,6 +7,10 @@ const locations = {
   'دير هاغارتسين': [40.7967, 44.8905], 'شارع ديليجان القديم': [40.7403, 44.8635], 'ساحة فاردانانتس': [40.7874, 43.8477], 'القلعة السوداء': [40.7812, 43.8265]
 };
 
+/** "lat,lng" of a stop with real coordinates (smart-plan stops carry them), else null. */
+const stopPoint = stop => Number.isFinite(stop?.latitude) && Number.isFinite(stop?.longitude) && Math.abs(stop.latitude) <= 90 && Math.abs(stop.longitude) <= 180
+  ? `${stop.latitude},${stop.longitude}` : null;
+
 const findCoordinates = name => {
   const key = Object.keys(locations).find(item => name?.includes(item));
   return key ? locations[key] : null;
@@ -40,9 +44,18 @@ export class DemoGeographicMapProvider {
     }).filter(Boolean);
     const destinationLocation = this.getDestinationCoordinates(destination);
     const allLocations = [...(destinationLocation ? [destinationLocation] : []), ...stopLocations];
-    const embedUrl = previousStop && selectedStop
-      ? `https://www.google.com/maps?saddr=${encodeURIComponent(previousStop.mapQuery || `${previousStop.name}, ${country}`)}&daddr=${encodeURIComponent(selectedStop.mapQuery || `${selectedStop.name}, ${country}`)}&output=embed`
-      : `https://www.google.com/maps?q=${encodeURIComponent(`${target}, ${country}`)}&z=14&output=embed`;
-    return {embedUrl, target, route, destination:destinationLocation, selectedLocation:this.getDestinationCoordinates(selectedStop), stopLocations, routeGeometry:{coordinates:stopLocations}, bounds:this.calculateBounds(allLocations)};
+    // The embed always shows one place. A route between two stops is not embedded: when Google finds no driving
+    // route (or reads a name as a place elsewhere) the embed falls back to a whole-world view. Directions open in Google Maps instead.
+    const selectedPoint = stopPoint(selectedStop), previousPoint = stopPoint(previousStop);
+    const placeQuery = stop => stop?.mapQuery || `${stop?.name || target}${country ? `, ${country}` : ''}`;
+    const embedUrl = selectedPoint
+      ? `https://www.google.com/maps?q=${selectedPoint}&z=16&output=embed`
+      : selectedStop
+        ? `https://www.google.com/maps?q=${encodeURIComponent(placeQuery(selectedStop))}&z=15&output=embed`
+        : `https://www.google.com/maps?q=${encodeURIComponent(`${target}${country && target !== country ? `, ${country}` : ''}`)}&z=12&output=embed`;
+    const directionsUrl = previousStop && selectedStop
+      ? `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(previousPoint || placeQuery(previousStop))}&destination=${encodeURIComponent(selectedPoint || placeQuery(selectedStop))}`
+      : null;
+    return {embedUrl, directionsUrl, target, route, destination:destinationLocation, selectedLocation:this.getDestinationCoordinates(selectedStop), stopLocations, routeGeometry:{coordinates:stopLocations}, bounds:this.calculateBounds(allLocations)};
   }
 }
